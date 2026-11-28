@@ -10,11 +10,12 @@ Features (working now):
       (amount, unit, name); letters in number boxes show a warning
     - View: double-click a recipe to see its category, servings,
       ingredients and steps
+    - Edit: change a recipe and add or remove its ingredients
+    - Search: filter the list by name or category as you type
     - Delete: asks Yes/No first, then removes the selected recipe and its
       ingredients
 
 Features (planned):
-    - Recipe Box: edit and search your own recipes
     - What can I make?: find recipes that match the ingredients you have
     - Browse Online: search TheMealDB and save recipes to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
@@ -131,11 +132,30 @@ def add_recipe(name, category, servings, steps):
     conn.close()
     return recipe_id
 
-def get_all_recipes():
-    """Return every recipe as a list of (id, name, category) tuples."""
+def get_all_recipes(search_text=""):
+    """Return recipes as (id, name, category) tuples, sorted by name.
+
+    If search_text is given, only recipes whose name or category contains it
+    are returned. search_text="" is a default value, so calling
+    get_all_recipes() with no argument still returns every recipe.
+    """
     conn = sqlite3.connect(DB_FILE)
     # Read only, so no commit is needed
-    cursor = conn.execute("SELECT id, name, category FROM recipes")
+    if search_text:
+        # LIKE with a % wildcard on both sides means "contains". SQLite's LIKE
+        # ignores upper/lower case for English letters.
+        pattern = "%" + search_text + "%"
+        # Implicit string concatenation: the three strings below join into one
+        # SQL statement. The same pattern fills both ? placeholders.
+        cursor = conn.execute(
+            "SELECT id, name, category FROM recipes "
+            "WHERE name LIKE ? OR category LIKE ? "
+            "ORDER BY name COLLATE NOCASE",
+            (pattern, pattern)
+        )
+    else:
+        # ORDER BY sorts by name; COLLATE NOCASE ignores upper/lower case
+        cursor = conn.execute("SELECT id, name, category FROM recipes ORDER BY name COLLATE NOCASE")
     # List of tuples, one per row
     rows = cursor.fetchall()
     conn.close()
@@ -153,6 +173,20 @@ def get_recipe(recipe_id):
     row = cursor.fetchone()
     conn.close()
     return row
+
+def update_recipe(recipe_id, name, category, servings, steps):
+    """Save changes to an existing recipe."""
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("PRAGMA foreign_keys = ON")
+    # SET lists the columns to change; WHERE picks the one recipe to change.
+    # Without WHERE, UPDATE would overwrite every recipe.
+    conn.execute(
+        "UPDATE recipes SET name = ?, category = ?, servings = ?, steps = ? WHERE id = ?",
+        (name, category, servings, steps, recipe_id)
+    )
+    # Save changes
+    conn.commit()
+    conn.close()
 
 def delete_recipe(recipe_id):
     """Delete one recipe. Its ingredients are removed too (ON DELETE CASCADE)."""
@@ -189,6 +223,15 @@ def get_ingredients(recipe_id):
     conn.close()
     return rows
 
+def delete_ingredients(recipe_id):
+    """Remove all of one recipe's ingredients (Edit re-saves them from the form)."""
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("DELETE FROM ingredients WHERE recipe_id = ?", (recipe_id,))
+    # Save changes
+    conn.commit()
+    conn.close()
+
 
 # ---------------------------------------------------------------------------
 # Start the app
@@ -201,10 +244,31 @@ init_db()
 # GUI (Recipe Box window)
 # ---------------------------------------------------------------------------
 
+def format_ingredient(amount, unit, ingredient_name):
+    """Return one ingredient as display text, e.g. "2 cups flour"."""
+    # Show 2.0 as "2" but keep 1.5 as "1.5". is_integer() is a float
+    # method that is True when there's nothing after the decimal point.
+    if amount is not None and amount.is_integer():
+        amount = int(amount)
+    # Build the line; "or" skips an empty amount or unit
+    text = str(amount or "") + " " + (unit or "") + " " + ingredient_name
+    # An empty amount or unit leaves extra spaces ("1  egg"). split() breaks
+    # the text into words, dropping all the spaces, and " ".join() puts the
+    # words back together with exactly one space between them.
+    return " ".join(text.split())
+
 # Main window
 window = tk.Tk()
 window.title("Recipe Vault")
 window.geometry("400x500")
+
+# Search row above the list: a label and a box on one line
+search_row = tk.Frame(window)
+search_row.pack(fill="x", padx=10, pady=(10, 0))
+tk.Label(search_row, text="Search:").pack(side="left")
+search_entry = tk.Entry(search_row)
+# fill="x" with expand=True stretches the box across the rest of the row
+search_entry.pack(side="left", fill="x", expand=True, padx=(5, 0))
 
 # List of recipe names; stretches to fill the window when resized
 recipe_list = tk.Listbox(window, font=("Segoe UI", 11))
@@ -214,12 +278,16 @@ recipe_list.pack(fill="both", expand=True, padx=10, pady=10)
 recipe_ids = []
 
 def refresh_list():
-    """Reload the recipe names from the database into the Listbox."""
+    """Reload the recipe names from the database into the Listbox.
+
+    Only recipes matching the search box are shown (all of them when it's empty).
+    """
     # Clear the Listbox first so recipes aren't listed twice
     recipe_list.delete(0, tk.END)
     # Clear the id list too, so it stays in sync with the Listbox
     recipe_ids.clear()
-    for row in get_all_recipes():
+    # Whatever is typed in the search box filters the list
+    for row in get_all_recipes(search_entry.get().strip()):
         # row is (id, name, category); show the name
         recipe_list.insert(tk.END, row[1])
         # Remember this row's id at the same position
@@ -248,6 +316,21 @@ def delete_selected():
     delete_recipe(recipe_ids[index])
     # Rebuild the list so it matches the database
     refresh_list()
+
+# Called by .bind() on every key press in the search box. Like view_selected,
+# it needs the event parameter because .bind() always passes one.
+def search_changed(event):
+    """Re-filter the list as the user types in the search box."""
+    refresh_list()
+
+def edit_selected():
+    """Open the recipe form filled in with the selected recipe."""
+    selection = recipe_list.curselection()
+    # Guard clause: nothing selected
+    if not selection:
+        return
+    # Look up the database id at the same position as the Listbox row
+    open_recipe_form(recipe_ids[selection[0]])
 
 # Called by .bind(), which always passes an event object (which widget,
 # mouse position, etc.), so it needs the event parameter even though it's unused
@@ -285,25 +368,22 @@ def view_selected(event):
     if not ingredient_rows:
         tk.Label(view, text="-").pack(anchor="w", padx=10)
     for amount, unit, ingredient_name in ingredient_rows:
-        # Show 2.0 as "2" but keep 1.5 as "1.5". is_integer() is a float
-        # method that is True when there's nothing after the decimal point.
-        if amount is not None and amount.is_integer():
-            amount = int(amount)
-        # Build the line, e.g. "2 cups flour"; "or" skips an empty amount or unit
-        text = str(amount or "") + " " + (unit or "") + " " + ingredient_name
-        # Bullet in front; strip() removes extra spaces when amount or unit is
-        # empty. padx=20 indents the ingredients under their heading.
-        tk.Label(view, text="• " + text.strip()).pack(anchor="w", padx=20)
+        # Bullet in front; padx=20 indents the ingredients under their heading
+        tk.Label(view, text="• " + format_ingredient(amount, unit, ingredient_name)).pack(anchor="w", padx=20)
     # "Steps:" heading
     tk.Label(view, text="Steps:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
     # wraplength wraps long text; justify keeps wrapped lines left-aligned
     tk.Label(view, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
 
-def open_add_form():
-    """Open a window for entering a new recipe and its ingredients."""
+# recipe_id=None is a default parameter: the Add button calls
+# open_recipe_form() with no argument (a new recipe), and Edit passes the id
+# of the recipe to change.
+def open_recipe_form(recipe_id=None):
+    """Open the recipe form: empty for a new recipe, filled in for editing."""
     # Second window on top of the main one
     form = tk.Toplevel(window)
-    form.title("Add Recipe")
+    # Conditional expression picks the window title
+    form.title("Add Recipe" if recipe_id is None else "Edit Recipe")
 
     # Name (required)
     tk.Label(form, text="Name").pack(anchor="w", padx=10, pady=(10, 0))
@@ -363,9 +443,8 @@ def open_add_form():
         unit = unit_entry.get().strip() or None
         # Remember it for when Save is clicked
         ingredients.append((amount, unit, ingredient_name))
-        # Show it in the form's list, e.g. "2.0 cups flour" ("or" skips
-        # an empty amount or unit)
-        ingredient_list.insert(tk.END, str(amount or "") + " " + (unit or "") + " " + ingredient_name)
+        # Show it in the form's list, e.g. "2 cups flour"
+        ingredient_list.insert(tk.END, format_ingredient(amount, unit, ingredient_name))
         # Clear the boxes for the next ingredient
         amount_entry.delete(0, tk.END)
         unit_entry.delete(0, tk.END)
@@ -374,10 +453,45 @@ def open_add_form():
     # Add button at the end of the ingredient row
     tk.Button(ingredient_row, text="Add", command=add_ingredient_row).pack(side="left", padx=(5, 0))
 
+    def remove_ingredient_row():
+        """Remove the ingredient selected in the form's list."""
+        selection = ingredient_list.curselection()
+        # Guard clause: nothing selected
+        if not selection:
+            return
+        index = selection[0]
+        # Remove it from both lists at the same position, so they stay in
+        # sync (the same idea as recipe_list and recipe_ids)
+        ingredient_list.delete(index)
+        ingredients.pop(index)
+
+    # Remove button under the form's ingredient list
+    tk.Button(form, text="Remove selected ingredient", command=remove_ingredient_row).pack(anchor="w", padx=10, pady=(5, 0))
+
+    # Editing: fill the form with the recipe's current values
+    if recipe_id is not None:
+        row = get_recipe(recipe_id)
+        # Guard clause: the recipe may have been deleted
+        if row is None:
+            form.destroy()
+            return
+        name, category, servings, steps = row
+        # insert(0, ...) puts text at the start of an Entry
+        name_entry.insert(0, name)
+        category_entry.insert(0, category or "")
+        # An Entry holds text, so the number becomes a string ("" if empty)
+        servings_entry.insert(0, "" if servings is None else str(servings))
+        # A Text widget uses "1.0" (line 1, character 0) as its start
+        steps_text.insert("1.0", steps or "")
+        # Load the existing ingredients into the form's list
+        for amount, unit, ingredient_name in get_ingredients(recipe_id):
+            ingredients.append((amount, unit, ingredient_name))
+            ingredient_list.insert(tk.END, format_ingredient(amount, unit, ingredient_name))
+
     # Nested function: save() can use the form's widgets (name_entry, etc.)
-    # because they are local variables of open_add_form() (a closure)
+    # because they are local variables of open_recipe_form() (a closure)
     def save():
-        """Read the form, save the recipe and its ingredients, refresh the list, close the form."""
+        """Read the form, add or update the recipe and its ingredients, refresh the list, close the form."""
         # Read the name and trim extra spaces
         name = name_entry.get().strip()
         # Guard clause: a recipe must have a name (NOT NULL)
@@ -396,13 +510,22 @@ def open_add_form():
             return
         # A Text widget needs a start and end position
         steps = steps_text.get("1.0", tk.END).strip()
-        # Save the recipe first and keep its new id. The ingredients need it
-        # for recipe_id, and the foreign key only accepts an existing recipe.
-        recipe_id = add_recipe(name, category, servings, steps)
+        if recipe_id is None:
+            # Adding: save the recipe first and keep its new id. The
+            # ingredients need it, and the foreign key only accepts an
+            # existing recipe. (A new name, saved_id, is used because assigning
+            # to recipe_id here would make it a separate local variable.)
+            saved_id = add_recipe(name, category, servings, steps)
+        else:
+            # Editing: overwrite the recipe, then remove its old ingredients so
+            # the form's list (with any additions or removals) replaces them
+            update_recipe(recipe_id, name, category, servings, steps)
+            delete_ingredients(recipe_id)
+            saved_id = recipe_id
         # Tuple unpacking in a for loop: each item is (amount, unit, name)
         for amount, unit, ingredient_name in ingredients:
-            add_ingredient(recipe_id, ingredient_name, amount, unit)
-        # Show the new recipe in the main list
+            add_ingredient(saved_id, ingredient_name, amount, unit)
+        # Show the change in the main list
         refresh_list()
         # Close the form window
         form.destroy()
@@ -413,11 +536,17 @@ def open_add_form():
 # Double-clicking a recipe opens its details. "<Double-Button-1>" means a
 # double-click with mouse button 1 (the left button)
 recipe_list.bind("<Double-Button-1>", view_selected)
+# Every key released in the search box re-filters the list
+search_entry.bind("<KeyRelease>", search_changed)
 
-# Buttons under the list (packed in this order: Add, then Delete)
-# Opens the Add Recipe form
-add_button = tk.Button(window, text="Add Recipe", command=open_add_form)
+# Buttons under the list (packed in this order: Add, Edit, then Delete)
+# Opens an empty recipe form (no argument, so recipe_id is None)
+add_button = tk.Button(window, text="Add Recipe", command=open_recipe_form)
 add_button.pack(pady=(0, 5))
+
+# Opens the form filled in with the selected recipe
+edit_button = tk.Button(window, text="Edit", command=edit_selected)
+edit_button.pack(pady=(0, 5))
 
 # Deletes the selected recipe
 delete_button = tk.Button(window, text="Delete", command=delete_selected)
