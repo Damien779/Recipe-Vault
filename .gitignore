@@ -1,0 +1,18 @@
+# Your personal recipe database (created by the app)
+recipes.db
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# Virtual environments
+.venv/
+venv/
+
+# Editor settings
+.vscode/
+
+# Packaged builds (PyInstaller)
+build/
+dist/
+*.spec
