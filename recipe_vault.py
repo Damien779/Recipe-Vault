@@ -8,13 +8,13 @@ Features (working now):
     - Recipe list: shows every saved recipe
     - Add Recipe: a form for name, category, servings, steps and ingredients
       (amount, unit, name); letters in number boxes show a warning
-    - View: double-click a recipe to see its category, servings and steps
+    - View: double-click a recipe to see its category, servings,
+      ingredients and steps
     - Delete: asks Yes/No first, then removes the selected recipe and its
       ingredients
 
 Features (planned):
-    - Recipe Box: edit and search your own recipes; show ingredients in the
-      details window
+    - Recipe Box: edit and search your own recipes
     - What can I make?: find recipes that match the ingredients you have
     - Browse Online: search TheMealDB and save recipes to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
@@ -252,7 +252,7 @@ def delete_selected():
 # Called by .bind(), which always passes an event object (which widget,
 # mouse position, etc.), so it needs the event parameter even though it's unused
 def view_selected(event):
-    """Open a window showing the selected recipe's details."""
+    """Open a window showing the selected recipe's details and ingredients."""
     # Which row was double-clicked
     selection = recipe_list.curselection()
     # Guard clause: double-clicking empty space selects nothing
@@ -277,6 +277,23 @@ def view_selected(event):
     tk.Label(view, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
     # str() turns the number into text so it can be joined with +
     tk.Label(view, text="Servings: " + str(servings or "-")).pack(anchor="w", padx=10)
+    # "Ingredients:" heading
+    tk.Label(view, text="Ingredients:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+    # List of (amount, unit, name) tuples for this recipe; [] if it has none
+    ingredient_rows = get_ingredients(recipe_id)
+    # Show "-" when the recipe has no ingredients (an empty list is falsy)
+    if not ingredient_rows:
+        tk.Label(view, text="-").pack(anchor="w", padx=10)
+    for amount, unit, ingredient_name in ingredient_rows:
+        # Show 2.0 as "2" but keep 1.5 as "1.5". is_integer() is a float
+        # method that is True when there's nothing after the decimal point.
+        if amount is not None and amount.is_integer():
+            amount = int(amount)
+        # Build the line, e.g. "2 cups flour"; "or" skips an empty amount or unit
+        text = str(amount or "") + " " + (unit or "") + " " + ingredient_name
+        # Bullet in front; strip() removes extra spaces when amount or unit is
+        # empty. padx=20 indents the ingredients under their heading.
+        tk.Label(view, text="• " + text.strip()).pack(anchor="w", padx=20)
     # "Steps:" heading
     tk.Label(view, text="Steps:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
     # wraplength wraps long text; justify keeps wrapped lines left-aligned

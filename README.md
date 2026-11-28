@@ -5,11 +5,11 @@ A desktop recipe app written in Python, built as a learning project.
 ## What it does now
 - Opens a **Recipe Vault** window that lists every recipe saved in the database
 - **Add Recipe**: opens a form for the name, category, servings, steps and ingredients. The name is required. Add ingredients one at a time (amount, unit, name) with the **Add** button; they're saved with the recipe when you click **Save**.
-- **View**: double-click a recipe to open a window with its category, servings and steps. Empty fields show `-`.
+- **View**: double-click a recipe to open a window with its category, servings, ingredients and steps. Empty fields show `-`, and whole amounts show without a decimal (`2`, not `2.0`).
 - **Delete**: select a recipe and click Delete. It asks **Yes/No** first; Yes removes the recipe and its ingredients
 
 ## Planned features
-- **Recipe Box**: edit and search your own recipes, and show ingredients in the details window
+- **Recipe Box**: edit and search your own recipes
 - **What can I make?**: enter the ingredients you have and see which recipes you can cook
 - **Browse Online**: search recipes from TheMealDB and save them to your Recipe Box
 - **Import from URL**: pull a recipe from a public recipe web page
@@ -17,7 +17,7 @@ A desktop recipe app written in Python, built as a learning project.
 
 ## Status
 - **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list, look up and delete them.
-- **Recipe Box GUI: in progress.** The recipe list, Add Recipe form (with ingredients), details window and Delete button (with a Yes/No confirmation) work. Next up: showing ingredients in the details window, then editing and search.
+- **Recipe Box GUI: in progress.** The recipe list, Add Recipe form (with ingredients), details window (with ingredients) and Delete button (with a Yes/No confirmation) work. Next up: editing and search.
 
 ## Requirements
 - Python 3. It uses the built-in `sqlite3`, `tkinter` and `os` modules, so there's nothing extra to install yet.
