@@ -5,18 +5,19 @@ A desktop recipe app written in Python, built as a learning project.
 ## What it does now
 - Opens a **Recipe Vault** window that lists every recipe saved in the database
 - **Add Recipe**: opens a form for the name, category, servings and steps. The name is required.
+- **View**: double-click a recipe to open a window with its category, servings and steps. Empty fields show `-`.
 - **Delete**: select a recipe and click Delete to remove it (its ingredients are removed with it)
 
 ## Planned features
-- **Recipe Box**: view, edit and search your own recipes
+- **Recipe Box**: edit and search your own recipes, and add ingredients to them
 - **What can I make?**: enter the ingredients you have and see which recipes you can cook
 - **Browse Online**: search recipes from TheMealDB and save them to your Recipe Box
 - **Import from URL**: pull a recipe from a public recipe web page
 - **Serving scaler** and grocery list
 
 ## Status
-- **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list and delete them.
-- **Recipe Box GUI: in progress.** The recipe list, Add Recipe form and Delete button work. Viewing a recipe's details is next.
+- **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list, look up and delete them.
+- **Recipe Box GUI: in progress.** The recipe list, Add Recipe form, details window and Delete button work. Next up: a confirmation before deleting, ingredients, editing and search.
 
 ## Requirements
 - Python 3. It uses the built-in `sqlite3`, `tkinter` and `os` modules, so there's nothing extra to install yet.

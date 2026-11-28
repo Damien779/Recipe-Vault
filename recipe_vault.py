@@ -7,10 +7,12 @@ A desktop recipe app built with Python, tkinter and SQLite.
 Features (working now):
     - Recipe list: shows every saved recipe
     - Add Recipe: a form for name, category, servings and steps
+    - View: double-click a recipe to see its category, servings and steps
     - Delete: removes the selected recipe and its ingredients
 
 Features (planned):
-    - Recipe Box: view, edit and search your own recipes
+    - Recipe Box: edit and search your own recipes; ingredients in the
+      Add form and the details window
     - What can I make?: find recipes that match the ingredients you have
     - Browse Online: search TheMealDB and save recipes to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
@@ -137,6 +139,19 @@ def get_all_recipes():
     conn.close()
     return rows
 
+def get_recipe(recipe_id):
+    """Return one recipe as a (name, category, servings, steps) tuple, or None if not found."""
+    conn = sqlite3.connect(DB_FILE)
+    # Only the recipe whose id matches
+    cursor = conn.execute(
+        "SELECT name, category, servings, steps FROM recipes WHERE id = ?",
+        (recipe_id,)
+    )
+    # An id is unique, so there's at most one row: fetch just that one
+    row = cursor.fetchone()
+    conn.close()
+    return row
+
 def delete_recipe(recipe_id):
     """Delete one recipe. Its ingredients are removed too (ON DELETE CASCADE)."""
     conn = sqlite3.connect(DB_FILE)
@@ -222,6 +237,39 @@ def delete_selected():
     # Rebuild the list so it matches the database
     refresh_list()
 
+# Called by .bind(), which always passes an event object (which widget,
+# mouse position, etc.), so it needs the event parameter even though it's unused
+def view_selected(event):
+    """Open a window showing the selected recipe's details."""
+    # Which row was double-clicked
+    selection = recipe_list.curselection()
+    # Guard clause: double-clicking empty space selects nothing
+    if not selection:
+        return
+    # Look up the database id at the same position as the Listbox row
+    recipe_id = recipe_ids[selection[0]]
+    # One tuple (name, category, servings, steps), or None
+    row = get_recipe(recipe_id)
+    # Guard clause: the recipe may not exist anymore
+    if row is None:
+        return
+    # Tuple unpacking: split the 4-item tuple into 4 variables at once
+    name, category, servings, steps = row
+
+    # Details window
+    view = tk.Toplevel(window)
+    view.title(name)
+    # Recipe name as a bold heading
+    tk.Label(view, text=name, font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))
+    # "or" shows "-" when the value is empty or None
+    tk.Label(view, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
+    # str() turns the number into text so it can be joined with +
+    tk.Label(view, text="Servings: " + str(servings or "-")).pack(anchor="w", padx=10)
+    # "Steps:" heading
+    tk.Label(view, text="Steps:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+    # wraplength wraps long text; justify keeps wrapped lines left-aligned
+    tk.Label(view, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
+
 def open_add_form():
     """Open a window for entering a new recipe."""
     # Second window on top of the main one
@@ -274,6 +322,10 @@ def open_add_form():
 
     # Save button at the bottom of the form
     tk.Button(form, text="Save", command=save).pack(pady=10)
+
+# Double-clicking a recipe opens its details. "<Double-Button-1>" means a
+# double-click with mouse button 1 (the left button)
+recipe_list.bind("<Double-Button-1>", view_selected)
 
 # Buttons under the list (packed in this order: Add, then Delete)
 # Opens the Add Recipe form
