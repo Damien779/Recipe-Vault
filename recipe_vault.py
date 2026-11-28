@@ -8,7 +8,8 @@ Features (working now):
     - Recipe list: shows every saved recipe
     - Add Recipe: a form for name, category, servings and steps
     - View: double-click a recipe to see its category, servings and steps
-    - Delete: removes the selected recipe and its ingredients
+    - Delete: asks Yes/No first, then removes the selected recipe and its
+      ingredients
 
 Features (planned):
     - Recipe Box: edit and search your own recipes; ingredients in the
@@ -224,7 +225,7 @@ def refresh_list():
         recipe_ids.append(row[0])
 
 def delete_selected():
-    """Delete the recipe selected in the Listbox, then refresh the list."""
+    """Ask for confirmation, delete the selected recipe, then refresh the list."""
     # Positions of the selected rows, as a tuple like (1,)
     selection = recipe_list.curselection()
     # Guard clause: curselection() returns an empty tuple () when nothing is
@@ -232,6 +233,16 @@ def delete_selected():
     if not selection:
         return
     index = selection[0]
+    # The name shown in that row, so the question can include it
+    name = recipe_list.get(index)
+    # Ask first, because deleting can't be undone. askyesno returns True for
+    # Yes and False for No. Single quotes inside the double-quoted string put
+    # the name in quotes without ending the string early.
+    confirmed = messagebox.askyesno("Delete recipe", "Delete '" + name + "'? This can't be undone.")
+    # Guard clause: stop here if they clicked No. This must come BEFORE
+    # delete_recipe(), and it must check confirmed (the answer), not selection
+    if not confirmed:
+        return
     # Look up the id at the same position and delete that recipe
     delete_recipe(recipe_ids[index])
     # Rebuild the list so it matches the database

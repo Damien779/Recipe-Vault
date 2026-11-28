@@ -6,7 +6,7 @@ A desktop recipe app written in Python, built as a learning project.
 - Opens a **Recipe Vault** window that lists every recipe saved in the database
 - **Add Recipe**: opens a form for the name, category, servings and steps. The name is required.
 - **View**: double-click a recipe to open a window with its category, servings and steps. Empty fields show `-`.
-- **Delete**: select a recipe and click Delete to remove it (its ingredients are removed with it)
+- **Delete**: select a recipe and click Delete. It asks **Yes/No** first; Yes removes the recipe and its ingredients
 
 ## Planned features
 - **Recipe Box**: edit and search your own recipes, and add ingredients to them
@@ -17,7 +17,7 @@ A desktop recipe app written in Python, built as a learning project.
 
 ## Status
 - **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list, look up and delete them.
-- **Recipe Box GUI: in progress.** The recipe list, Add Recipe form, details window and Delete button work. Next up: a confirmation before deleting, ingredients, editing and search.
+- **Recipe Box GUI: in progress.** The recipe list, Add Recipe form, details window and Delete button (with a Yes/No confirmation) work. Next up: ingredients, editing and search.
 
 ## Requirements
 - Python 3. It uses the built-in `sqlite3`, `tkinter` and `os` modules, so there's nothing extra to install yet.
@@ -31,7 +31,7 @@ python recipe_vault.py
 The first run creates `recipes.db` **in the same folder as `recipe_vault.py`**, no matter which folder you start the app from. That file holds your own recipes and is not committed to Git.
 
 ## Good to know
-- Deleting a recipe is permanent. There's no undo yet.
+- Deleting a recipe is permanent once you click Yes. There's no undo, and `recipes.db` isn't in Git, so back it up yourself if your recipes matter.
 - Servings must be a whole number (like `4`) or left empty. Typing letters isn't handled yet.
 - If you change the table definitions (`SCHEMA`), delete `recipes.db` so it's rebuilt. `CREATE TABLE IF NOT EXISTS` skips tables that already exist, so changes don't apply to an existing database. This also deletes your saved recipes.
 
