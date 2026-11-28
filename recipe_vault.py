@@ -6,14 +6,15 @@ A desktop recipe app built with Python, tkinter and SQLite.
 
 Features (working now):
     - Recipe list: shows every saved recipe
-    - Add Recipe: a form for name, category, servings and steps
+    - Add Recipe: a form for name, category, servings, steps and ingredients
+      (amount, unit, name); letters in number boxes show a warning
     - View: double-click a recipe to see its category, servings and steps
     - Delete: asks Yes/No first, then removes the selected recipe and its
       ingredients
 
 Features (planned):
-    - Recipe Box: edit and search your own recipes; ingredients in the
-      Add form and the details window
+    - Recipe Box: edit and search your own recipes; show ingredients in the
+      details window
     - What can I make?: find recipes that match the ingredients you have
     - Browse Online: search TheMealDB and save recipes to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
@@ -282,7 +283,7 @@ def view_selected(event):
     tk.Label(view, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
 
 def open_add_form():
-    """Open a window for entering a new recipe."""
+    """Open a window for entering a new recipe and its ingredients."""
     # Second window on top of the main one
     form = tk.Toplevel(window)
     form.title("Add Recipe")
@@ -307,10 +308,59 @@ def open_add_form():
     steps_text = tk.Text(form, width=40, height=8)
     steps_text.pack(padx=10)
 
+    # Ingredients heading
+    tk.Label(form, text="Ingredients (amount, unit, name)").pack(anchor="w", padx=10, pady=(10, 0))
+    # A Frame groups widgets so they can sit side by side on one row
+    ingredient_row = tk.Frame(form)
+    ingredient_row.pack(fill="x", padx=10)
+    # side="left" packs each widget to the right of the previous one
+    amount_entry = tk.Entry(ingredient_row, width=6)
+    amount_entry.pack(side="left")
+    unit_entry = tk.Entry(ingredient_row, width=8)
+    unit_entry.pack(side="left", padx=(5, 0))
+    ingredient_name_entry = tk.Entry(ingredient_row, width=18)
+    ingredient_name_entry.pack(side="left", padx=(5, 0))
+
+    # Ingredients added so far, as (amount, unit, name) tuples. They are
+    # only saved to the database when Save is clicked.
+    ingredients = []
+    # Shows the ingredients added so far
+    ingredient_list = tk.Listbox(form, height=5)
+    ingredient_list.pack(fill="x", padx=10, pady=(5, 0))
+
+    def add_ingredient_row():
+        """Add the typed ingredient to the form's list, then clear the boxes."""
+        ingredient_name = ingredient_name_entry.get().strip()
+        # Guard clause: an ingredient needs a name
+        if not ingredient_name:
+            return
+        amount_text = amount_entry.get().strip()
+        # Decimal number (like 1.5), or None if the box is empty.
+        # try/except catches letters like "two" instead of crashing.
+        try:
+            amount = float(amount_text) if amount_text else None
+        except ValueError:
+            messagebox.showwarning("Invalid amount", "Amount must be a number, like 2 or 1.5.", parent=form)
+            return
+        # "or None" turns an empty string into None
+        unit = unit_entry.get().strip() or None
+        # Remember it for when Save is clicked
+        ingredients.append((amount, unit, ingredient_name))
+        # Show it in the form's list, e.g. "2.0 cups flour" ("or" skips
+        # an empty amount or unit)
+        ingredient_list.insert(tk.END, str(amount or "") + " " + (unit or "") + " " + ingredient_name)
+        # Clear the boxes for the next ingredient
+        amount_entry.delete(0, tk.END)
+        unit_entry.delete(0, tk.END)
+        ingredient_name_entry.delete(0, tk.END)
+
+    # Add button at the end of the ingredient row
+    tk.Button(ingredient_row, text="Add", command=add_ingredient_row).pack(side="left", padx=(5, 0))
+
     # Nested function: save() can use the form's widgets (name_entry, etc.)
     # because they are local variables of open_add_form() (a closure)
     def save():
-        """Read the form, save the recipe, refresh the list, close the form."""
+        """Read the form, save the recipe and its ingredients, refresh the list, close the form."""
         # Read the name and trim extra spaces
         name = name_entry.get().strip()
         # Guard clause: a recipe must have a name (NOT NULL)
@@ -320,13 +370,22 @@ def open_add_form():
         # Category is optional; an empty box saves as an empty string
         category = category_entry.get().strip()
         servings_text = servings_entry.get().strip()
-        # Conditional expression: convert to a whole number, or None if the box
-        # is empty. (Letters like "four" aren't handled yet and raise ValueError.)
-        servings = int(servings_text) if servings_text else None
+        # Whole number, or None if the box is empty.
+        # try/except catches letters like "four" instead of crashing.
+        try:
+            servings = int(servings_text) if servings_text else None
+        except ValueError:
+            messagebox.showwarning("Invalid servings", "Servings must be a whole number, like 4.", parent=form)
+            return
         # A Text widget needs a start and end position
         steps = steps_text.get("1.0", tk.END).strip()
-        # Save to the database, then show it in the list
-        add_recipe(name, category, servings, steps)
+        # Save the recipe first and keep its new id. The ingredients need it
+        # for recipe_id, and the foreign key only accepts an existing recipe.
+        recipe_id = add_recipe(name, category, servings, steps)
+        # Tuple unpacking in a for loop: each item is (amount, unit, name)
+        for amount, unit, ingredient_name in ingredients:
+            add_ingredient(recipe_id, ingredient_name, amount, unit)
+        # Show the new recipe in the main list
         refresh_list()
         # Close the form window
         form.destroy()
