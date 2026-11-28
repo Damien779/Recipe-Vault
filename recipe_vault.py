@@ -4,8 +4,13 @@ Recipe Vault
 
 A desktop recipe app built with Python, tkinter and SQLite.
 
+Features (working now):
+    - Recipe list: shows every saved recipe
+    - Add Recipe: a form for name, category, servings and steps
+    - Delete: removes the selected recipe and its ingredients
+
 Features (planned):
-    - Recipe Box: save, view, edit, delete and search your own recipes
+    - Recipe Box: view, edit and search your own recipes
     - What can I make?: find recipes that match the ingredients you have
     - Browse Online: search TheMealDB and save recipes to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
@@ -13,8 +18,9 @@ Features (planned):
 
 How it stores data:
     Everything is saved in a SQLite database file, recipes.db, in the same
-    folder as this script. The file is created automatically the first time
-    the app runs. It holds your own recipes, so it is not committed to Git.
+    folder as this script, no matter which folder the app is started from.
+    The file is created automatically the first time the app runs. It holds
+    your own recipes, so it is not committed to Git.
 
 Author:  Damien Redd
 GitHub:  https://github.com/Damien779/Recipe-Vault
@@ -22,10 +28,23 @@ GitHub:  https://github.com/Damien779/Recipe-Vault
 Copyright (c) 2026 Damien Redd. All rights reserved.
 """
 
+# Built-in module for working with file paths
+import os
 # Built-in module for working with SQLite databases
 import sqlite3
 # Built-in module for building the GUI (windows, buttons, lists)
 import tkinter as tk
+# Pop-up message boxes (warnings, yes/no questions)
+from tkinter import messagebox
+
+# Folder this script is in, so the database is always saved next to it.
+# __file__ is this script's path; abspath makes it a full path, and dirname
+# strips the file name, leaving just the folder. (A plain "recipes.db" would
+# be relative to the current working directory, which changes depending on
+# where the app is started from.)
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+# Full path to the database file
+DB_FILE = os.path.join(APP_DIR, "recipes.db")
 
 # ---------------------------------------------------------------------------
 # Database schema
@@ -84,7 +103,7 @@ CREATE TABLE IF NOT EXISTS ingredients (
 def init_db():
     """Create recipes.db and its tables if they don't exist yet."""
     # Open the database file, or create it if it doesn't exist
-    conn = sqlite3.connect("recipes.db")
+    conn = sqlite3.connect(DB_FILE)
     conn.execute("PRAGMA foreign_keys = ON")
     # Run both CREATE TABLE statements
     conn.executescript(SCHEMA)
@@ -94,7 +113,7 @@ def init_db():
 
 def add_recipe(name, category, servings, steps):
     """Save a new recipe and return its new id."""
-    conn = sqlite3.connect("recipes.db")
+    conn = sqlite3.connect(DB_FILE)
     conn.execute("PRAGMA foreign_keys = ON")
     # 4 columns and 4 placeholders, then 4 values in the same order
     cursor = conn.execute(
@@ -110,7 +129,7 @@ def add_recipe(name, category, servings, steps):
 
 def get_all_recipes():
     """Return every recipe as a list of (id, name, category) tuples."""
-    conn = sqlite3.connect("recipes.db")
+    conn = sqlite3.connect(DB_FILE)
     # Read only, so no commit is needed
     cursor = conn.execute("SELECT id, name, category FROM recipes")
     # List of tuples, one per row
@@ -120,7 +139,7 @@ def get_all_recipes():
 
 def delete_recipe(recipe_id):
     """Delete one recipe. Its ingredients are removed too (ON DELETE CASCADE)."""
-    conn = sqlite3.connect("recipes.db")
+    conn = sqlite3.connect(DB_FILE)
     # Needed for the cascade to work
     conn.execute("PRAGMA foreign_keys = ON")
     # The comma in (recipe_id,) makes a one-item tuple
@@ -131,7 +150,7 @@ def delete_recipe(recipe_id):
 
 def add_ingredient(recipe_id, name, amount, unit):
     """Add one ingredient to a recipe. Use None for an empty amount or unit."""
-    conn = sqlite3.connect("recipes.db")
+    conn = sqlite3.connect(DB_FILE)
     # Rejects a recipe_id that doesn't exist
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute(
@@ -143,7 +162,7 @@ def add_ingredient(recipe_id, name, amount, unit):
 
 def get_ingredients(recipe_id):
     """Return one recipe's ingredients as a list of (amount, unit, name) tuples."""
-    conn = sqlite3.connect("recipes.db")
+    conn = sqlite3.connect(DB_FILE)
     # SQL column name in the string, Python value in the tuple
     cursor = conn.execute(
         "SELECT amount, unit, name FROM ingredients WHERE recipe_id = ?",
@@ -158,12 +177,8 @@ def get_ingredients(recipe_id):
 # Start the app
 # ---------------------------------------------------------------------------
 
-# Make sure the database and tables exist
+# Make sure the database and tables exist (next to this script)
 init_db()
-
-# Test recipes: run once to add them, then keep these commented out
-#add_recipe("Pancakes", "Breakfast", 4, "Mix, then cook.")
-#add_recipe("Chili", "Dinner", 6, "Brown beef, add beans, simmer.")
 
 # ---------------------------------------------------------------------------
 # GUI (Recipe Box window)
@@ -207,7 +222,65 @@ def delete_selected():
     # Rebuild the list so it matches the database
     refresh_list()
 
-# Button under the list that deletes the selected recipe
+def open_add_form():
+    """Open a window for entering a new recipe."""
+    # Second window on top of the main one
+    form = tk.Toplevel(window)
+    form.title("Add Recipe")
+
+    # Name (required)
+    tk.Label(form, text="Name").pack(anchor="w", padx=10, pady=(10, 0))
+    name_entry = tk.Entry(form, width=40)
+    name_entry.pack(padx=10)
+
+    # Category
+    tk.Label(form, text="Category").pack(anchor="w", padx=10, pady=(10, 0))
+    category_entry = tk.Entry(form, width=40)
+    category_entry.pack(padx=10)
+
+    # Servings (whole number)
+    tk.Label(form, text="Servings").pack(anchor="w", padx=10, pady=(10, 0))
+    servings_entry = tk.Entry(form, width=40)
+    servings_entry.pack(padx=10)
+
+    # Steps (multi-line, so a Text widget instead of an Entry)
+    tk.Label(form, text="Steps").pack(anchor="w", padx=10, pady=(10, 0))
+    steps_text = tk.Text(form, width=40, height=8)
+    steps_text.pack(padx=10)
+
+    # Nested function: save() can use the form's widgets (name_entry, etc.)
+    # because they are local variables of open_add_form() (a closure)
+    def save():
+        """Read the form, save the recipe, refresh the list, close the form."""
+        # Read the name and trim extra spaces
+        name = name_entry.get().strip()
+        # Guard clause: a recipe must have a name (NOT NULL)
+        if not name:
+            messagebox.showwarning("Missing name", "Please enter a recipe name.", parent=form)
+            return
+        # Category is optional; an empty box saves as an empty string
+        category = category_entry.get().strip()
+        servings_text = servings_entry.get().strip()
+        # Conditional expression: convert to a whole number, or None if the box
+        # is empty. (Letters like "four" aren't handled yet and raise ValueError.)
+        servings = int(servings_text) if servings_text else None
+        # A Text widget needs a start and end position
+        steps = steps_text.get("1.0", tk.END).strip()
+        # Save to the database, then show it in the list
+        add_recipe(name, category, servings, steps)
+        refresh_list()
+        # Close the form window
+        form.destroy()
+
+    # Save button at the bottom of the form
+    tk.Button(form, text="Save", command=save).pack(pady=10)
+
+# Buttons under the list (packed in this order: Add, then Delete)
+# Opens the Add Recipe form
+add_button = tk.Button(window, text="Add Recipe", command=open_add_form)
+add_button.pack(pady=(0, 5))
+
+# Deletes the selected recipe
 delete_button = tk.Button(window, text="Delete", command=delete_selected)
 delete_button.pack(pady=(0, 10))
 
