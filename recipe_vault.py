@@ -33,7 +33,7 @@ import os
 import re
 import sqlite3
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 
 # Third-party packages (pip install -r requirements.txt)
 import requests
@@ -479,12 +479,22 @@ def format_ingredient(amount, unit, ingredient_name):
 window = tk.Tk()
 window.title("Recipe Vault")
 window.geometry("400x650")
+# One Style object controls how every ttk widget looks
+style = ttk.Style()                                    # 1
+style.theme_use("alt")                               # 2
+# Every ttk button: same width, bigger font, more space inside
+style.configure("TButton", width=18, font=("Segoe UI", 10), padding=(6, 4))          # 1, 2
+# A bold style just for the Add Recipe button
+style.configure("Bold.TButton", font=("Segoe UI", 10, "bold"))
+# Labels and text boxes use the same font as the buttons
+style.configure("TLabel", font=("Segoe UI", 10))
+style.configure("TEntry", padding=4)
 
 # Search box
-search_row = tk.Frame(window)
+search_row = ttk.Frame(window)
 search_row.pack(fill="x", padx=10, pady=(10, 0))
-tk.Label(search_row, text="Search:").pack(side="left")
-search_entry = tk.Entry(search_row)
+ttk.Label(search_row, text="Search:").pack(side="left")
+search_entry = ttk.Entry(search_row)
 search_entry.pack(side="left", fill="x", expand=True, padx=(5, 0))
 
 # Recipe list
@@ -1092,28 +1102,28 @@ recipe_list.bind("<Double-Button-1>", view_selected)
 search_entry.bind("<KeyRelease>", search_changed)
 
 # Buttons
-add_button = tk.Button(window, text="Add Recipe", command=open_recipe_form)
+add_button = ttk.Button(window, text="Add Recipe", style="Bold.TButton", command=open_recipe_form)   # 3
 add_button.pack(pady=(0, 5))
 
-edit_button = tk.Button(window, text="Edit", command=edit_selected)
+edit_button = ttk.Button(window, text="Edit", command=edit_selected)
 edit_button.pack(pady=(0, 5))
 
-browse_button = tk.Button(window, text="Browse Online", command=open_browse_window)
+browse_button = ttk.Button(window, text="Browse Online", command=open_browse_window)
 browse_button.pack(pady=(0, 5))
 
-import_button = tk.Button(window, text="Import from URL", command=open_import_window)
+import_button = ttk.Button(window, text="Import from URL", command=open_import_window)
 import_button.pack(pady=(0, 5))
 
-make_button = tk.Button(window, text="What can I make?", command=open_make_window)
+make_button = ttk.Button(window, text="What can I make?", command=open_make_window)
 make_button.pack(pady=(0, 5))
 
-grocery_button = tk.Button(window, text="Grocery List", command=open_grocery_window)
+grocery_button = ttk.Button(window, text="Grocery List", command=open_grocery_window)
 grocery_button.pack(pady=(0, 5))
 
-delete_button = tk.Button(window, text="Delete", command=delete_selected)
+delete_button = ttk.Button(window, text="Delete", command=delete_selected)
 delete_button.pack(pady=(0, 5))
 
-instructions_button = tk.Button(window, text="Instructions", command=open_instructions)
+instructions_button = ttk.Button(window, text="Instructions", command=open_instructions)
 instructions_button.pack(pady=(0, 10))
 
 refresh_list()
