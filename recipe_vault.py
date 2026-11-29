@@ -9,11 +9,10 @@ Features (working now):
     - Add and Edit recipes, including ingredients
     - View a recipe's details (double-click)
     - Delete a recipe (asks Yes/No first)
-    - Browse Online: search TheMealDB for recipes
+    - Browse Online: search TheMealDB, view a recipe and save it to the Recipe Box
 
 Features (planned):
     - What can I make?: find recipes that match the ingredients you have
-    - Browse Online: view an online recipe and save it to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
     - Serving scaler and grocery list
 
@@ -189,27 +188,27 @@ def delete_ingredients(recipe_id):
 
 def search_online(query):
     """Search TheMealDB by name and return a list of meals (dicts)."""
-    # Sends GET .../search.php?s=<query>
+    # GET .../search.php?s=<query>
     response = requests.get(API_URL + "search.php", params={"s": query}, timeout=10)
-    # Raise an error if the server replied with an error code like 404
+    # Stop on an HTTP error like 404
     response.raise_for_status()
-    # Convert the JSON reply into a Python dict
+    # JSON reply as a Python dict
     data = response.json()
-    # "meals" is null (None) when nothing matched, so use an empty list instead
+    # "meals" is None when nothing matches
     return data["meals"] or []
 
 def get_meal_ingredients(meal):
     """Return a meal's ingredients as a list of (measure, name) tuples."""
     ingredients = []
-    # TheMealDB numbers its ingredient fields 1 to 20
-    for number in range(1, 21):                                          # 1
-        name = meal.get("strIngredient" + str(number))                 # 2
+    # Ingredient fields are numbered 1 to 20
+    for number in range(1, 21):
+        name = meal.get("strIngredient" + str(number))
         measure = meal.get("strMeasure" + str(number))
-        # Skip empty slots ("" or None)
+        # Skip empty slots
         if not name or not name.strip():
             continue
-        ingredients.append((measure.strip() if measure else "", name.strip()))   # 3
-    return ingredients 
+        ingredients.append((measure.strip() if measure else "", name.strip()))
+    return ingredients
 
 # ---------------------------------------------------------------------------
 # Start the app
@@ -429,7 +428,7 @@ def open_recipe_form(recipe_id=None):
     tk.Button(form, text="Save", command=save).pack(pady=10)
 
 def open_browse_window():
-    """Search TheMealDB and show the results."""
+    """Search TheMealDB, view results and save them to the Recipe Box."""
     browse = tk.Toplevel(window)
     browse.title("Browse Online")
     browse.geometry("400x450")
@@ -450,7 +449,7 @@ def open_browse_window():
         query = query_entry.get().strip()
         if not query:
             return
-        # No internet or a timeout raises a requests error
+        # No internet or a timeout
         try:
             meals = search_online(query)
         except requests.RequestException:
@@ -467,37 +466,50 @@ def open_browse_window():
     def search_on_enter(event):
         """Pressing Enter searches too."""
         run_search()
-        
+
     def view_result(event):
         """Show the selected online recipe's details."""
         selection = results_list.curselection()
         if not selection:
             return
-        # The meal dict at the same position as the selected name
+        # Meal dict at the same position as the selected name
         meal = results[selection[0]]
 
         details = tk.Toplevel(browse)
         details.title(meal["strMeal"])
-        tk.Label(details, text=meal["strMeal"], font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))   # 1
+        tk.Label(details, text=meal["strMeal"], font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))
         tk.Label(details, text="Category: " + (meal.get("strCategory") or "-")).pack(anchor="w", padx=10)
 
         # Ingredients
         tk.Label(details, text="Ingredients:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
-        for measure, name in get_meal_ingredients(meal):                                                                    # 2
+        for measure, name in get_meal_ingredients(meal):
             tk.Label(details, text="• " + (measure + " " + name).strip()).pack(anchor="w", padx=20)
 
-        # Instructions can be long, so use a scrolling Text box instead of a Label
+        # Instructions (a Text box, since they can be long)
         tk.Label(details, text="Instructions:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
         instructions = tk.Text(details, width=60, height=12, wrap="word")
-        instructions.insert("1.0", meal.get("strInstructions") or "-")                                                 # 3
-        # Read-only, so the text can't be edited
+        instructions.insert("1.0", meal.get("strInstructions") or "-")
+        # Read-only
         instructions.config(state="disabled")
         instructions.pack(padx=10, pady=(0, 10))
 
+        def save_to_box():
+            """Save this online recipe to the Recipe Box."""
+            # TheMealDB has no servings
+            new_id = add_recipe(meal["strMeal"], meal.get("strCategory") or "", None, meal.get("strInstructions") or "")
+            for measure, name in get_meal_ingredients(meal):
+                # Measures are free text like "2 large", so they go in unit
+                add_ingredient(new_id, name, None, measure or None)
+            # Show it in the main list
+            refresh_list()
+            messagebox.showinfo("Saved", "'" + meal["strMeal"] + "' was saved to your Recipe Box.", parent=details)
+
+        tk.Button(details, text="Save to Recipe Box", command=save_to_box).pack(pady=(0, 10))
+
+    # Search with the button or Enter; double-click a result to view it
     tk.Button(query_row, text="Search", command=run_search).pack(side="left", padx=(5, 0))
     query_entry.bind("<Return>", search_on_enter)
-        
-    results_list.bind("<Double-Button-1>", view_result)                                                                  # 4
+    results_list.bind("<Double-Button-1>", view_result)
 
 # Double-click a recipe to view it; typing in the search box filters the list
 recipe_list.bind("<Double-Button-1>", view_selected)
