@@ -19,7 +19,7 @@ A desktop recipe app written in Python, built as a learning project.
 
 ## Planned features
 - **Favorites**: star recipes and filter the list to just those
-- **Formatting**: colors, fonts and a better button layout
+- **Additional formatting**: colors, fonts and more layout improvements
 
 ## Status
 - **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list, search, look up, update and delete them.
@@ -27,7 +27,8 @@ A desktop recipe app written in Python, built as a learning project.
 - **Browse Online: done.** Search TheMealDB, view a recipe and save it to the Recipe Box.
 - **Import from URL: done.** Import from a link or from a page saved in your browser.
 - **What can I make?, serving scaler, grocery list: done.**
-- **Next up:** formatting (colors, fonts, button layout).
+- **Main-window formatting: done.** The Recipe Box uses themed ttk widgets for consistent fonts, sizes and padding.
+- **Next up:** favorites.
 
 ## Requirements
 - Python 3 (uses the built-in `sqlite3`, `tkinter`, `json`, `os` and `re` modules)

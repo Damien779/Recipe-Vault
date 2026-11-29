@@ -6,6 +6,7 @@ A desktop recipe app built with Python, tkinter and SQLite.
 
 Features (working now):
     - Recipe list with search (by name or category)
+    - Themed ttk controls and consistent main-window layout
     - Add and Edit recipes, including ingredients
     - View a recipe's details (double-click)
     - Delete a recipe (asks Yes/No first)
@@ -18,6 +19,7 @@ Features (working now):
 
 Features (planned):
     - Favorites
+    - Additional formatting and layout improvements
 
 Data is saved in recipes.db, next to this script. It is not committed to Git.
 Needs two packages: pip install -r requirements.txt (requests, beautifulsoup4)
@@ -479,14 +481,14 @@ def format_ingredient(amount, unit, ingredient_name):
 window = tk.Tk()
 window.title("Recipe Vault")
 window.geometry("400x650")
-# One Style object controls how every ttk widget looks
-style = ttk.Style()                                    # 1
-style.theme_use("alt")                               # 2
-# Every ttk button: same width, bigger font, more space inside
-style.configure("TButton", width=18, font=("Segoe UI", 10), padding=(6, 4))          # 1, 2
-# A bold style just for the Add Recipe button
+# Use one ttk Style object for the main window's themed widgets.
+style = ttk.Style()
+style.theme_use("alt")
+# Give every main-window button a consistent size, font and padding.
+style.configure("TButton", width=18, font=("Segoe UI", 10), padding=(6, 4))
+# Emphasize the Add Recipe button.
 style.configure("Bold.TButton", font=("Segoe UI", 10, "bold"))
-# Labels and text boxes use the same font as the buttons
+# Keep labels and entry fields consistent with the buttons.
 style.configure("TLabel", font=("Segoe UI", 10))
 style.configure("TEntry", padding=4)
 
@@ -1102,7 +1104,7 @@ recipe_list.bind("<Double-Button-1>", view_selected)
 search_entry.bind("<KeyRelease>", search_changed)
 
 # Buttons
-add_button = ttk.Button(window, text="Add Recipe", style="Bold.TButton", command=open_recipe_form)   # 3
+add_button = ttk.Button(window, text="Add Recipe", style="Bold.TButton", command=open_recipe_form)
 add_button.pack(pady=(0, 5))
 
 edit_button = ttk.Button(window, text="Edit", command=edit_selected)

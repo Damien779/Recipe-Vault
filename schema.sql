@@ -1,19 +1,19 @@
 CREATE TABLE IF NOT EXISTS recipes (
-    id          INTEGER  PRIMARY KEY,          -- 1
-    name        TEXT     NOT NULL,          -- 2
+    id          INTEGER  PRIMARY KEY,
+    name        TEXT     NOT NULL,
     category    TEXT,
-    servings    INTEGER,                   -- 3
+    servings    INTEGER,
     steps       TEXT,
     source_url  TEXT,
-    image_url   TEXT,                   -- 4
-    notes       TEXT              -- 5
+    image_url   TEXT,
+    notes       TEXT
 );
 CREATE TABLE IF NOT EXISTS ingredients (
-    id         INTEGER  PRIMARY KEY,                    -- 1
-    recipe_id  INTEGER  NOT NULL,                    -- 2
+    id         INTEGER  PRIMARY KEY,
+    recipe_id  INTEGER  NOT NULL,
     name       TEXT     NOT NULL,
-    amount     REAL,                             -- 3
+    amount     REAL,
     unit       TEXT,
-    FOREIGN KEY (recipe_id) REFERENCES recipes(id)     -- 4, 5, 6
+    FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
 );
 
