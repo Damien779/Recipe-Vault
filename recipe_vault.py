@@ -21,7 +21,7 @@ Features (working now):
 Features (planned):
     - Favorites
 
-Data is saved in recipes.db, next to this script. It is not committed to Git.
+Data is saved in recipes.db beside the script or packaged executable. It is not committed to Git.
 Printing uses the Windows default printer.
 Needs two packages: pip install -r requirements.txt (requests, beautifulsoup4)
 
@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -43,8 +44,12 @@ from tkinter import filedialog, messagebox, ttk
 import requests
 from bs4 import BeautifulSoup
 
-# The database always lives next to this script, wherever the app is started from
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+# The database lives beside the script or packaged executable.
+# This keeps the database in the app folder instead of a changing working directory.
+if getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(sys.__file__)
+else:
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.path.join(APP_DIR, "recipes.db")
 
 # TheMealDB's free API (the 1 is the free test key)

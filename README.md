@@ -45,7 +45,19 @@ pip install -r requirements.txt
 python recipe_vault.py
 ```
 
-The first run creates `recipes.db` **in the same folder as `recipe_vault.py`**, no matter which folder you start the app from. That file holds your own recipes and is not committed to Git.
+The first run creates `recipes.db` beside the app:
+- When running the Python script, beside `recipe_vault.py`
+- When running a packaged executable, beside the `.exe`
+
+The location does not depend on the terminal's current working directory. The database holds your own recipes and is not committed to Git.
+
+For a packaged Windows build, PyInstaller can be used after installing it:
+
+```powershell
+pyinstaller --onefile --windowed recipe_vault.py
+```
+
+The generated executable is placed in `dist\`; move or keep it with its `recipes.db` to preserve saved recipes.
 
 ## Good to know
 - Deleting a recipe is permanent once you click Yes. There's no undo, and `recipes.db` isn't in Git, so back it up yourself if your recipes matter.
