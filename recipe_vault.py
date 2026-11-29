@@ -6,7 +6,7 @@ A desktop recipe app built with Python, tkinter and SQLite.
 
 Features (working now):
     - Recipe list with search (by name or category)
-    - Themed ttk controls and consistent main-window layout
+    - Farmhouse-themed ttk controls and consistent window layouts
     - Add and Edit recipes, including ingredients
     - View a recipe's details (double-click)
     - Delete a recipe (asks Yes/No first)
@@ -15,13 +15,14 @@ Features (working now):
     - What can I make?: rank recipes by how few ingredients you're missing
     - Serving scaler in the recipe details window
     - Grocery List: combine several recipes' ingredients into one list
+    - Print a recipe (with the current servings) from the details window
     - Instructions window
 
 Features (planned):
     - Favorites
-    - Additional formatting and layout improvements
 
 Data is saved in recipes.db, next to this script. It is not committed to Git.
+Printing uses the Windows default printer.
 Needs two packages: pip install -r requirements.txt (requests, beautifulsoup4)
 
 Author:  Damien Redd
@@ -34,6 +35,7 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -50,6 +52,17 @@ API_URL = "https://www.themealdb.com/api/json/v1/1/"
 
 # Identify the app to websites (some sites block apps anyway)
 HEADERS = {"User-Agent": "RecipeVault/1.0 (personal recipe app)"}
+
+# Farmhouse kitchen colors
+BG_COLOR = "#FBF6EE"
+PANEL_COLOR = "#E9DCC9"
+ACCENT_COLOR = "#C8553D"
+TEXT_COLOR = "#3E2C23"
+FIELD_COLOR = "#FFFFFF"
+# Darker shades for buttons under the mouse, and muted text for tips
+PANEL_HOVER = "#DCCAB0"
+ACCENT_HOVER = "#A8432F"
+MUTED_COLOR = "#7A6555"
 
 # ---------------------------------------------------------------------------
 # Database schema
@@ -481,16 +494,58 @@ def format_ingredient(amount, unit, ingredient_name):
 window = tk.Tk()
 window.title("Recipe Vault")
 window.geometry("400x650")
-# Use one ttk Style object for the main window's themed widgets.
+window.configure(bg=BG_COLOR)
+
+# Classic tk widgets (Listbox, Text, and the windows themselves) get their
+# colors from option_add; it must run before those widgets are created
+window.option_add("*Toplevel.background", BG_COLOR)
+window.option_add("*Listbox.background", FIELD_COLOR)
+window.option_add("*Listbox.foreground", TEXT_COLOR)
+window.option_add("*Listbox.selectBackground", ACCENT_COLOR)
+window.option_add("*Listbox.selectForeground", "white")
+window.option_add("*Listbox.relief", "flat")
+window.option_add("*Listbox.highlightThickness", 1)
+window.option_add("*Listbox.highlightColor", ACCENT_COLOR)
+window.option_add("*Listbox.highlightBackground", PANEL_COLOR)
+window.option_add("*Text.background", FIELD_COLOR)
+window.option_add("*Text.foreground", TEXT_COLOR)
+window.option_add("*Text.insertBackground", TEXT_COLOR)
+window.option_add("*Text.selectBackground", ACCENT_COLOR)
+window.option_add("*Text.selectForeground", "white")
+window.option_add("*Text.relief", "flat")
+window.option_add("*Text.highlightThickness", 1)
+window.option_add("*Text.highlightColor", ACCENT_COLOR)
+window.option_add("*Text.highlightBackground", PANEL_COLOR)
+
+# Use one ttk Style object for the app's themed widgets
 style = ttk.Style()
 style.theme_use("alt")
-# Give every main-window button a consistent size, font and padding.
-style.configure("TButton", width=18, font=("Segoe UI", 10), padding=(6, 4))
-# Emphasize the Add Recipe button.
-style.configure("Bold.TButton", font=("Segoe UI", 10, "bold"))
-# Keep labels and entry fields consistent with the buttons.
+# "." is the root style: every ttk widget starts from it
+style.configure(".", background=BG_COLOR, foreground=TEXT_COLOR)
+# Buttons: same size and font, beige by default
+style.configure("TButton", width=18, font=("Segoe UI", 10), padding=(6, 4), background=PANEL_COLOR, foreground=TEXT_COLOR)
+# Main-action buttons: bold and tomato red
+style.configure("Bold.TButton", font=("Segoe UI", 10, "bold"), background=ACCENT_COLOR, foreground="white")
+# map() sets colors for states: "active" is under the mouse, "pressed" is clicked
+style.map("TButton", background=[("pressed", PANEL_HOVER), ("active", PANEL_HOVER)])
+style.map("Bold.TButton", background=[("pressed", ACCENT_HOVER), ("active", ACCENT_HOVER)], foreground=[("active", "white")])
+# Labels match the buttons' font
 style.configure("TLabel", font=("Segoe UI", 10))
-style.configure("TEntry", padding=4)
+# Text boxes: white inside, with a little padding
+style.configure("TEntry", padding=4, fieldbackground=FIELD_COLOR, foreground=TEXT_COLOR, insertcolor=TEXT_COLOR)
+style.configure("TSpinbox", fieldbackground=FIELD_COLOR, foreground=TEXT_COLOR, background=PANEL_COLOR, arrowcolor=TEXT_COLOR)
+# Keep the checkbox from turning grey under the mouse
+style.configure("TCheckbutton", indicatorbackground=FIELD_COLOR)
+style.map("TCheckbutton", background=[("active", BG_COLOR)])
+# Scrollbars: beige bar on a cream track
+style.configure("Vertical.TScrollbar", background=PANEL_COLOR, troughcolor=BG_COLOR, arrowcolor=TEXT_COLOR)
+style.map("Vertical.TScrollbar", background=[("active", PANEL_HOVER)])
+# Bold section headings
+style.configure("Heading.TLabel", font=("Segoe UI", 10, "bold"))
+# Big bold recipe names, in the accent color
+style.configure("Title.TLabel", font=("Segoe UI", 14, "bold"), foreground=ACCENT_COLOR)
+# Small muted tips
+style.configure("Tip.TLabel", foreground=MUTED_COLOR)
 
 # Search box
 search_row = ttk.Frame(window)
@@ -554,30 +609,30 @@ def show_recipe(recipe_id):
 
     view = tk.Toplevel(window)
     view.title(name)
-    tk.Label(view, text=name, font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))
-    tk.Label(view, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
+    ttk.Label(view, text=name, style="Title.TLabel").pack(anchor="w", padx=10, pady=(10, 5))
+    ttk.Label(view, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
 
     # Serving scaler: servings if the recipe has them, otherwise batches
     base = servings or 1
-    scale_row = tk.Frame(view)
+    scale_row = ttk.Frame(view)
     scale_row.pack(anchor="w", padx=10, pady=(5, 0))
-    tk.Label(scale_row, text="Servings:" if servings else "Batches:").pack(side="left")
+    ttk.Label(scale_row, text="Servings:" if servings else "Batches:").pack(side="left")
     scale_value = tk.StringVar()
     if servings:
-        scale_box = tk.Spinbox(scale_row, from_=1, to=99, increment=1, width=5, textvariable=scale_value)
+        scale_box = ttk.Spinbox(scale_row, from_=1, to=99, increment=1, width=5, textvariable=scale_value)
     else:
-        scale_box = tk.Spinbox(scale_row, values=("0.5", "1", "1.5", "2", "3", "4"), width=5, textvariable=scale_value)
+        scale_box = ttk.Spinbox(scale_row, values=("0.5", "1", "1.5", "2", "3", "4"), width=5, textvariable=scale_value)
     scale_box.pack(side="left", padx=(5, 0))
     scale_value.set(str(base))
 
     # Ingredients, with their labels kept so the scaler can update them
-    tk.Label(view, text="Ingredients:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+    ttk.Label(view, text="Ingredients:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
     ingredient_labels = []
     ingredient_rows = get_ingredients(recipe_id)
     if not ingredient_rows:
-        tk.Label(view, text="-").pack(anchor="w", padx=10)
+        ttk.Label(view, text="-").pack(anchor="w", padx=10)
     for amount, unit, ingredient_name in ingredient_rows:
-        label = tk.Label(view, text="• " + format_ingredient(amount, unit, ingredient_name))
+        label = ttk.Label(view, text="• " + format_ingredient(amount, unit, ingredient_name))
         label.pack(anchor="w", padx=20)
         ingredient_labels.append((label, amount, unit, ingredient_name))
 
@@ -596,8 +651,29 @@ def show_recipe(recipe_id):
     scale_value.trace_add("write", update_amounts)
 
     # Steps
-    tk.Label(view, text="Steps:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
-    tk.Label(view, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
+    ttk.Label(view, text="Steps:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+    ttk.Label(view, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
+
+    def print_recipe():
+        """Print the recipe, with the current servings, on the default printer."""
+        lines = [name, "", "Category: " + (category or "-")]
+        lines.append(("Servings: " if servings else "Batches: ") + scale_value.get())
+        lines += ["", "Ingredients:"]
+        lines += [label.cget("text") for label, amount, unit, ingredient_name in ingredient_labels] or ["-"]
+        lines += ["", "Steps:", steps or "-"]
+        # Save it as a text file in the temp folder; characters Windows
+        # doesn't allow in file names are removed
+        safe_name = re.sub(r'[\\/:*?"<>|]', "", name)
+        path = os.path.join(tempfile.gettempdir(), "Recipe Vault - " + safe_name + ".txt")
+        try:
+            with open(path, "w", encoding="utf-8") as file:
+                file.write("\n".join(lines) + "\n")
+            # Windows sends the file to the default printer (through Notepad)
+            os.startfile(path, "print")
+        except (OSError, AttributeError):
+            messagebox.showerror("Couldn't print", "The recipe couldn't be sent to the printer.", parent=view)
+
+    ttk.Button(view, text="Print", width=10, command=print_recipe).pack(pady=(0, 10))
 
 def open_recipe_form(recipe_id=None):
     """Open the recipe form: empty to add, filled in to edit."""
@@ -605,34 +681,34 @@ def open_recipe_form(recipe_id=None):
     form.title("Add Recipe" if recipe_id is None else "Edit Recipe")
 
     # Name (required)
-    tk.Label(form, text="Name").pack(anchor="w", padx=10, pady=(10, 0))
-    name_entry = tk.Entry(form, width=40)
+    ttk.Label(form, text="Name").pack(anchor="w", padx=10, pady=(10, 0))
+    name_entry = ttk.Entry(form, width=40)
     name_entry.pack(padx=10)
 
     # Category
-    tk.Label(form, text="Category").pack(anchor="w", padx=10, pady=(10, 0))
-    category_entry = tk.Entry(form, width=40)
+    ttk.Label(form, text="Category").pack(anchor="w", padx=10, pady=(10, 0))
+    category_entry = ttk.Entry(form, width=40)
     category_entry.pack(padx=10)
 
     # Servings
-    tk.Label(form, text="Servings").pack(anchor="w", padx=10, pady=(10, 0))
-    servings_entry = tk.Entry(form, width=40)
+    ttk.Label(form, text="Servings").pack(anchor="w", padx=10, pady=(10, 0))
+    servings_entry = ttk.Entry(form, width=40)
     servings_entry.pack(padx=10)
 
     # Steps
-    tk.Label(form, text="Steps").pack(anchor="w", padx=10, pady=(10, 0))
+    ttk.Label(form, text="Steps").pack(anchor="w", padx=10, pady=(10, 0))
     steps_text = tk.Text(form, width=40, height=8)
     steps_text.pack(padx=10)
 
     # Ingredient boxes on one row: amount, unit, name
-    tk.Label(form, text="Ingredients (amount, unit, name)").pack(anchor="w", padx=10, pady=(10, 0))
-    ingredient_row = tk.Frame(form)
+    ttk.Label(form, text="Ingredients (amount, unit, name)", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+    ingredient_row = ttk.Frame(form)
     ingredient_row.pack(fill="x", padx=10)
-    amount_entry = tk.Entry(ingredient_row, width=6)
+    amount_entry = ttk.Entry(ingredient_row, width=6)
     amount_entry.pack(side="left")
-    unit_entry = tk.Entry(ingredient_row, width=8)
+    unit_entry = ttk.Entry(ingredient_row, width=8)
     unit_entry.pack(side="left", padx=(5, 0))
-    ingredient_name_entry = tk.Entry(ingredient_row, width=18)
+    ingredient_name_entry = ttk.Entry(ingredient_row, width=18)
     ingredient_name_entry.pack(side="left", padx=(5, 0))
 
     # Ingredients in the form; saved to the database on Save
@@ -659,7 +735,7 @@ def open_recipe_form(recipe_id=None):
         unit_entry.delete(0, tk.END)
         ingredient_name_entry.delete(0, tk.END)
 
-    tk.Button(ingredient_row, text="Add", command=add_ingredient_row).pack(side="left", padx=(5, 0))
+    ttk.Button(ingredient_row, text="Add", width=6, command=add_ingredient_row).pack(side="left", padx=(5, 0))
 
     def remove_ingredient_row():
         """Remove the selected ingredient from the form's list."""
@@ -670,7 +746,7 @@ def open_recipe_form(recipe_id=None):
         ingredient_list.delete(index)
         ingredients.pop(index)
 
-    tk.Button(form, text="Remove selected ingredient", command=remove_ingredient_row).pack(anchor="w", padx=10, pady=(5, 0))
+    ttk.Button(form, text="Remove selected ingredient", width=26, command=remove_ingredient_row).pack(anchor="w", padx=10, pady=(5, 0))
 
     # When editing, fill in the recipe's current values
     if recipe_id is not None:
@@ -715,7 +791,7 @@ def open_recipe_form(recipe_id=None):
         refresh_list()
         form.destroy()
 
-    tk.Button(form, text="Save", command=save).pack(pady=10)
+    ttk.Button(form, text="Save", style="Bold.TButton", command=save).pack(pady=10)
 
 def open_browse_window():
     """Search TheMealDB, view results and save them to the Recipe Box."""
@@ -724,9 +800,9 @@ def open_browse_window():
     browse.geometry("400x450")
 
     # Search row
-    query_row = tk.Frame(browse)
+    query_row = ttk.Frame(browse)
     query_row.pack(fill="x", padx=10, pady=(10, 0))
-    query_entry = tk.Entry(query_row)
+    query_entry = ttk.Entry(query_row)
     query_entry.pack(side="left", fill="x", expand=True)
 
     # Results list, with each meal's dict kept in the same order
@@ -767,16 +843,16 @@ def open_browse_window():
 
         details = tk.Toplevel(browse)
         details.title(meal["strMeal"])
-        tk.Label(details, text=meal["strMeal"], font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))
-        tk.Label(details, text="Category: " + (meal.get("strCategory") or "-")).pack(anchor="w", padx=10)
+        ttk.Label(details, text=meal["strMeal"], style="Title.TLabel").pack(anchor="w", padx=10, pady=(10, 5))
+        ttk.Label(details, text="Category: " + (meal.get("strCategory") or "-")).pack(anchor="w", padx=10)
 
         # Ingredients
-        tk.Label(details, text="Ingredients:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+        ttk.Label(details, text="Ingredients:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
         for measure, name in get_meal_ingredients(meal):
-            tk.Label(details, text="• " + (measure + " " + name).strip()).pack(anchor="w", padx=20)
+            ttk.Label(details, text="• " + (measure + " " + name).strip()).pack(anchor="w", padx=20)
 
         # Instructions (a Text box, since they can be long)
-        tk.Label(details, text="Instructions:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+        ttk.Label(details, text="Instructions:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
         instructions = tk.Text(details, width=60, height=12, wrap="word")
         instructions.insert("1.0", meal.get("strInstructions") or "-")
         # Read-only
@@ -794,10 +870,10 @@ def open_browse_window():
             refresh_list()
             messagebox.showinfo("Saved", "'" + meal["strMeal"] + "' was saved to your Recipe Box.", parent=details)
 
-        tk.Button(details, text="Save to Recipe Box", command=save_to_box).pack(pady=(0, 10))
+        ttk.Button(details, text="Save to Recipe Box", style="Bold.TButton", width=20, command=save_to_box).pack(pady=(0, 10))
 
     # Search with the button or Enter; double-click a result to view it
-    tk.Button(query_row, text="Search", command=run_search).pack(side="left", padx=(5, 0))
+    ttk.Button(query_row, text="Search", width=8, command=run_search).pack(side="left", padx=(5, 0))
     query_entry.bind("<Return>", search_on_enter)
     results_list.bind("<Double-Button-1>", view_result)
 
@@ -806,8 +882,8 @@ def open_import_window():
     importer = tk.Toplevel(window)
     importer.title("Import from URL")
 
-    tk.Label(importer, text="Recipe link:").pack(anchor="w", padx=10, pady=(10, 0))
-    url_entry = tk.Entry(importer, width=60)
+    ttk.Label(importer, text="Recipe link:").pack(anchor="w", padx=10, pady=(10, 0))
+    url_entry = ttk.Entry(importer, width=60)
     url_entry.pack(padx=10)
 
     def import_recipe():
@@ -869,14 +945,14 @@ def open_import_window():
         messagebox.showinfo("Imported", "'" + (recipe.get("name") or "Recipe") + "' was added to your Recipe Box.", parent=importer)
 
     # Add (from the link) and From file buttons on one row
-    button_row = tk.Frame(importer)
+    button_row = ttk.Frame(importer)
     button_row.pack(pady=10)
-    tk.Button(button_row, text="Add", command=import_recipe).pack(side="left")
-    tk.Button(button_row, text="From file...", command=import_from_file).pack(side="left", padx=(5, 0))
+    ttk.Button(button_row, text="Add", style="Bold.TButton", width=8, command=import_recipe).pack(side="left")
+    ttk.Button(button_row, text="From file...", width=12, command=import_from_file).pack(side="left", padx=(5, 0))
     url_entry.bind("<Return>", import_on_enter)
 
     # Tip for sites that block the app
-    tk.Label(importer, text="Site blocked? Open the recipe in your browser, press Ctrl+S to save it\nas \"Webpage, HTML only\", then click From file...", justify="left", fg="gray30").pack(anchor="w", padx=10, pady=(0, 10))
+    ttk.Label(importer, text="Site blocked? Open the recipe in your browser, press Ctrl+S to save it\nas \"Webpage, HTML only\", then click From file...", justify="left", style="Tip.TLabel").pack(anchor="w", padx=10, pady=(0, 10))
 
 def open_make_window():
     """Find recipes you can make with the ingredients you have."""
@@ -884,14 +960,14 @@ def open_make_window():
     maker.title("What can I make?")
     maker.geometry("450x450")
 
-    tk.Label(maker, text="Ingredients you have (separate with commas):").pack(anchor="w", padx=10, pady=(10, 0))
-    have_row = tk.Frame(maker)
+    ttk.Label(maker, text="Ingredients you have (separate with commas):").pack(anchor="w", padx=10, pady=(10, 0))
+    have_row = ttk.Frame(maker)
     have_row.pack(fill="x", padx=10)
-    have_entry = tk.Entry(have_row)
+    have_entry = ttk.Entry(have_row)
     have_entry.pack(side="left", fill="x", expand=True)
 
     ignore_staples = tk.BooleanVar(value=True)
-    tk.Checkbutton(maker, text="Don't count salt, pepper and water", variable=ignore_staples).pack(anchor="w", padx=10)
+    ttk.Checkbutton(maker, text="Don't count salt, pepper and water", variable=ignore_staples).pack(anchor="w", padx=10)
 
     # Results, with recipe ids kept in the same order
     results_list = tk.Listbox(maker, font=("Segoe UI", 11))
@@ -909,8 +985,8 @@ def open_make_window():
             if not missing:
                 text = recipe_name + "  —  ready to make!"
             else:
-                # Show up to 3 missing ingredients, without their amounts
-                names = [parse_quantity(name)[1].strip()[:25] for name in missing[:3]]
+                # Show up to 3 missing ingredients, without their amounts or units
+                names = [split_ingredient(None, None, name)[2][:25] for name in missing[:3]]
                 more = ", ..." if len(missing) > 3 else ""
                 text = recipe_name + "  —  missing " + str(len(missing)) + ": " + ", ".join(names) + more
             results_list.insert(tk.END, text)
@@ -929,7 +1005,7 @@ def open_make_window():
             show_recipe(result_ids[selection[0]])
 
     # Find with the button or Enter; double-click a result to view it
-    tk.Button(have_row, text="Find recipes", command=find_recipes).pack(side="left", padx=(5, 0))
+    ttk.Button(have_row, text="Find recipes", width=12, command=find_recipes).pack(side="left", padx=(5, 0))
     have_entry.bind("<Return>", find_on_enter)
     results_list.bind("<Double-Button-1>", open_result)
 
@@ -938,7 +1014,7 @@ def open_grocery_window():
     grocery = tk.Toplevel(window)
     grocery.title("Grocery List")
 
-    tk.Label(grocery, text="Select recipes (click each one you want):").pack(anchor="w", padx=10, pady=(10, 0))
+    ttk.Label(grocery, text="Select recipes (click each one you want):").pack(anchor="w", padx=10, pady=(10, 0))
     # selectmode="multiple" lets you pick more than one; exportselection=False
     # keeps the selection when you click somewhere else
     pick_list = tk.Listbox(grocery, selectmode="multiple", exportselection=False, height=8, width=50)
@@ -949,9 +1025,9 @@ def open_grocery_window():
         pick_ids.append(recipe_id)
 
     # The finished list (read-only, with a scrollbar)
-    list_row = tk.Frame(grocery)
+    list_row = ttk.Frame(grocery)
     list_row.pack(fill="both", expand=True, padx=10, pady=(10, 0))
-    scrollbar = tk.Scrollbar(list_row)
+    scrollbar = ttk.Scrollbar(list_row)
     scrollbar.pack(side="right", fill="y")
     list_text = tk.Text(list_row, width=50, height=15, wrap="word", state="disabled", yscrollcommand=scrollbar.set)
     list_text.pack(side="left", fill="both", expand=True)
@@ -1023,11 +1099,11 @@ def open_grocery_window():
             messagebox.showerror("Couldn't save", "The file couldn't be saved there.", parent=grocery)
 
     # Make, Copy and Save buttons on one row
-    button_row = tk.Frame(grocery)
+    button_row = ttk.Frame(grocery)
     button_row.pack(pady=10)
-    tk.Button(button_row, text="Make list", command=make_list).pack(side="left")
-    tk.Button(button_row, text="Copy", command=copy_list).pack(side="left", padx=(5, 0))
-    tk.Button(button_row, text="Save as...", command=save_list).pack(side="left", padx=(5, 0))
+    ttk.Button(button_row, text="Make list", style="Bold.TButton", width=10, command=make_list).pack(side="left")
+    ttk.Button(button_row, text="Copy", width=8, command=copy_list).pack(side="left", padx=(5, 0))
+    ttk.Button(button_row, text="Save as...", width=10, command=save_list).pack(side="left", padx=(5, 0))
 
 # Help text for the Instructions window
 HELP_TEXT = """RECIPE BOX
@@ -1065,6 +1141,10 @@ SERVING SCALER
 - Recipes without servings show Batches instead (0.5 = half, 2 = double).
 - Amounts that aren't numbers, like "to serve", stay the same.
 
+PRINTING
+- Open a recipe and click Print. It prints on your default printer
+  with the servings currently shown.
+
 GROCERY LIST
 - Click Grocery List, then click each recipe you want (click again to unselect).
 - Click Make list. Matching ingredients are added together.
@@ -1091,7 +1171,7 @@ def open_instructions():
     help_window = tk.Toplevel(window)
     help_window.title("Instructions")
     # Scrollbar next to a read-only Text box
-    scrollbar = tk.Scrollbar(help_window)
+    scrollbar = ttk.Scrollbar(help_window)
     scrollbar.pack(side="right", fill="y")
     help_text = tk.Text(help_window, width=70, height=30, wrap="word", yscrollcommand=scrollbar.set)
     help_text.insert("1.0", HELP_TEXT)

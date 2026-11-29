@@ -4,9 +4,11 @@ A desktop recipe app written in Python, built as a learning project.
 
 ## What it does now
 - Opens a **Recipe Vault** window that lists every recipe saved in the database
+- Uses a warm farmhouse-style interface with cream, beige, tomato-red and brown colors
 - **Add Recipe**: opens a form for the name, category, servings, steps and ingredients. The name is required. Add ingredients one at a time (amount, unit, name) with the **Add** button; they're saved with the recipe when you click **Save**.
 - **View**: double-click a recipe to open a window with its category, ingredients and steps. Empty fields show `-`, and whole amounts show without a decimal (`2`, not `2.0`).
 - **Serving scaler**: in the recipe window, change the **Servings** box and every amount updates (4 → 6 servings turns `1 lb` into `1 1/2 lb`). Recipes without servings show a **Batches** box instead (0.5 = half, 2 = double).
+- **Print**: from the recipe window, click **Print** to send a text copy containing the currently scaled ingredients and steps to the default printer.
 - **Edit**: select a recipe and click **Edit** to change it in the same form. You can add ingredients, or select one and click **Remove selected ingredient**.
 - **Search**: type in the **Search** box above the list to filter recipes by name or category as you type. The list is sorted alphabetically.
 - **Delete**: select a recipe and click Delete. It asks **Yes/No** first; Yes removes the recipe and its ingredients
@@ -19,7 +21,6 @@ A desktop recipe app written in Python, built as a learning project.
 
 ## Planned features
 - **Favorites**: star recipes and filter the list to just those
-- **Additional formatting**: colors, fonts and more layout improvements
 
 ## Status
 - **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list, search, look up, update and delete them.
@@ -27,11 +28,11 @@ A desktop recipe app written in Python, built as a learning project.
 - **Browse Online: done.** Search TheMealDB, view a recipe and save it to the Recipe Box.
 - **Import from URL: done.** Import from a link or from a page saved in your browser.
 - **What can I make?, serving scaler, grocery list: done.**
-- **Main-window formatting: done.** The Recipe Box uses themed ttk widgets for consistent fonts, sizes and padding.
+- **Interface formatting: done.** The app uses a consistent farmhouse-style theme across ttk controls, list boxes, text fields and scrollbars.
 - **Next up:** favorites.
 
 ## Requirements
-- Python 3 (uses the built-in `sqlite3`, `tkinter`, `json`, `os` and `re` modules)
+- Python 3 on Windows (uses the built-in `sqlite3`, `tkinter`, `json`, `os`, `re` and `tempfile` modules)
 - Two packages: `requests` (Browse Online and Import from URL) and `beautifulsoup4` (reading web pages):
 
 ```powershell
@@ -52,6 +53,7 @@ The first run creates `recipes.db` **in the same folder as `recipe_vault.py`**, 
 - Imported web recipes keep each ingredient line as written on the site (like `100g plain flour`).
 - The serving scaler and grocery list read amounts like `2`, `1.5`, `1 1/2`, `1/2`, `½` and `100g`. Ranges like `2-3 cloves` and text like `to serve` are left unchanged.
 - What can I make? matches whole words, so `milk` matches `300ml milk` but not `buttermilk`.
+- Print uses Windows `os.startfile` behavior and sends the recipe text to the default printer.
 - Some websites block apps (you'll see "error 403"). Use **From file...** for those, as described above.
 - Servings must be a whole number (like `4`) and amounts a number (like `2` or `1.5`); typing letters shows a warning. Fractions like `1/2` aren't supported yet, so type `0.5`.
 - If you change the table definitions (`SCHEMA`), delete `recipes.db` so it's rebuilt. `CREATE TABLE IF NOT EXISTS` skips tables that already exist, so changes don't apply to an existing database. This also deletes your saved recipes.
