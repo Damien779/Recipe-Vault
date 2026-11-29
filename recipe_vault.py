@@ -16,7 +16,11 @@ Features (working now):
     - Serving scaler in the recipe details window
     - Grocery List: combine several recipes' ingredients into one list
     - Print a recipe (with the current servings) from the details window
+    - Long recipe windows scroll instead of growing past the screen
+    - Packaged as a Windows .exe with PyInstaller (with version details)
     - Instructions window
+    - About window (version, author, GitHub link)
+    - Custom icon on the .exe and every window
 
 Features (planned):
     - Favorites
@@ -38,19 +42,30 @@ import sqlite3
 import sys
 import tempfile
 import tkinter as tk
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 # Third-party packages (pip install -r requirements.txt)
 import requests
 from bs4 import BeautifulSoup
 
-# The database lives beside the script or packaged executable.
-# This keeps the database in the app folder instead of a changing working directory.
+# The database lives next to the script, or next to the .exe when packaged
 if getattr(sys, "frozen", False):
-    APP_DIR = os.path.dirname(sys.__file__)
+    APP_DIR = os.path.dirname(sys.executable)
 else:
     APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.path.join(APP_DIR, "recipes.db")
+
+# Files bundled into the .exe are unpacked to a temp folder (sys._MEIPASS)
+RESOURCE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
+ICON_FILE = os.path.join(RESOURCE_DIR, "recipe_vault.ico")
+
+# App details for the About window (keep in step with version_info.txt)
+APP_NAME = "Recipe Vault"
+APP_VERSION = "1.0.0"
+APP_AUTHOR = "Damien Redd"
+GITHUB_URL = "https://github.com/Damien779/Recipe-Vault"
+COPYRIGHT = "Copyright (c) 2026 Damien Redd. All rights reserved."
 
 # TheMealDB's free API (the 1 is the free test key)
 API_URL = "https://www.themealdb.com/api/json/v1/1/"
@@ -497,9 +512,18 @@ def format_ingredient(amount, unit, ingredient_name):
 
 # Main window
 window = tk.Tk()
-window.title("Recipe Vault")
-window.geometry("400x650")
+window.title(APP_NAME)
 window.configure(bg=BG_COLOR)
+window.minsize(400, 500)
+# Open in the middle of the screen
+x = (window.winfo_screenwidth() - 400) // 2
+y = (window.winfo_screenheight() - 600) // 2
+window.geometry("400x600+" + str(x) + "+" + str(y))
+# default= gives every window the icon; skip it if the file is missing
+try:
+    window.iconbitmap(default=ICON_FILE)
+except tk.TclError:
+    pass
 
 # Classic tk widgets (Listbox, Text, and the windows themselves) get their
 # colors from option_add; it must run before those widgets are created
@@ -605,6 +629,56 @@ def view_selected(event):
         return
     show_recipe(recipe_ids[selection[0]])
 
+def place_window(win, width=None, height=None):
+    """Center a new window over the main window, optionally at a fixed size."""
+    # Hide it while it's measured, so it doesn't flash in the corner
+    win.withdraw()
+    win.update()
+    fixed_size = width is not None
+    width = width or win.winfo_reqwidth()
+    height = height or win.winfo_reqheight()
+    x = window.winfo_rootx() + (window.winfo_width() - width) // 2
+    y = window.winfo_rooty() + (window.winfo_height() - height) // 2
+    # Keep the whole window on the screen
+    x = max(0, min(x, win.winfo_screenwidth() - width))
+    y = max(0, min(y, win.winfo_screenheight() - height - 80))
+    if fixed_size:
+        win.geometry(str(width) + "x" + str(height) + "+" + str(x) + "+" + str(y))
+    else:
+        win.geometry("+" + str(x) + "+" + str(y))
+    win.deiconify()
+
+def make_scrollable(parent):
+    """Return a frame inside parent that scrolls when it's taller than the screen."""
+    # Leave room for the taskbar and title bar
+    max_height = parent.winfo_screenheight() - 200
+    # A Canvas can scroll; the Scrollbar moves it
+    canvas = tk.Canvas(parent, bg=BG_COLOR, highlightthickness=0)
+    scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    # The frame that holds the content sits inside the canvas
+    body = ttk.Frame(canvas)
+    canvas.create_window((0, 0), window=body, anchor="nw")
+
+    def update_scroll_area(event):
+        """Fit the canvas to the frame, up to max_height."""
+        canvas.configure(scrollregion=canvas.bbox("all"), width=body.winfo_reqwidth(), height=min(body.winfo_reqheight(), max_height))
+
+    # Run it whenever the frame changes size
+    body.bind("<Configure>", update_scroll_area)
+
+    def scroll_wheel(event):
+        """Scroll with the mouse wheel."""
+        # Text boxes scroll themselves
+        if isinstance(event.widget, tk.Text):
+            return
+        canvas.yview_scroll(int(-event.delta / 120), "units")
+
+    parent.bind("<MouseWheel>", scroll_wheel)
+    return body
+
 def show_recipe(recipe_id):
     """Show a recipe's details, with a serving scaler, in a new window."""
     row = get_recipe(recipe_id)
@@ -614,12 +688,14 @@ def show_recipe(recipe_id):
 
     view = tk.Toplevel(window)
     view.title(name)
-    ttk.Label(view, text=name, style="Title.TLabel").pack(anchor="w", padx=10, pady=(10, 5))
-    ttk.Label(view, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
+    # Everything goes in a scrollable frame
+    body = make_scrollable(view)
+    ttk.Label(body, text=name, style="Title.TLabel").pack(anchor="w", padx=10, pady=(10, 5))
+    ttk.Label(body, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
 
     # Serving scaler: servings if the recipe has them, otherwise batches
     base = servings or 1
-    scale_row = ttk.Frame(view)
+    scale_row = ttk.Frame(body)
     scale_row.pack(anchor="w", padx=10, pady=(5, 0))
     ttk.Label(scale_row, text="Servings:" if servings else "Batches:").pack(side="left")
     scale_value = tk.StringVar()
@@ -631,13 +707,13 @@ def show_recipe(recipe_id):
     scale_value.set(str(base))
 
     # Ingredients, with their labels kept so the scaler can update them
-    ttk.Label(view, text="Ingredients:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+    ttk.Label(body, text="Ingredients:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
     ingredient_labels = []
     ingredient_rows = get_ingredients(recipe_id)
     if not ingredient_rows:
-        ttk.Label(view, text="-").pack(anchor="w", padx=10)
+        ttk.Label(body, text="-").pack(anchor="w", padx=10)
     for amount, unit, ingredient_name in ingredient_rows:
-        label = ttk.Label(view, text="• " + format_ingredient(amount, unit, ingredient_name))
+        label = ttk.Label(body, text="• " + format_ingredient(amount, unit, ingredient_name))
         label.pack(anchor="w", padx=20)
         ingredient_labels.append((label, amount, unit, ingredient_name))
 
@@ -656,8 +732,8 @@ def show_recipe(recipe_id):
     scale_value.trace_add("write", update_amounts)
 
     # Steps
-    ttk.Label(view, text="Steps:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
-    ttk.Label(view, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
+    ttk.Label(body, text="Steps:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+    ttk.Label(body, text=steps or "-", wraplength=350, justify="left").pack(anchor="w", padx=10, pady=(0, 10))
 
     def print_recipe():
         """Print the recipe, with the current servings, on the default printer."""
@@ -678,7 +754,8 @@ def show_recipe(recipe_id):
         except (OSError, AttributeError):
             messagebox.showerror("Couldn't print", "The recipe couldn't be sent to the printer.", parent=view)
 
-    ttk.Button(view, text="Print", width=10, command=print_recipe).pack(pady=(0, 10))
+    ttk.Button(body, text="Print", width=10, command=print_recipe).pack(pady=(0, 10))
+    place_window(view)
 
 def open_recipe_form(recipe_id=None):
     """Open the recipe form: empty to add, filled in to edit."""
@@ -797,12 +874,12 @@ def open_recipe_form(recipe_id=None):
         form.destroy()
 
     ttk.Button(form, text="Save", style="Bold.TButton", command=save).pack(pady=10)
+    place_window(form)
 
 def open_browse_window():
     """Search TheMealDB, view results and save them to the Recipe Box."""
     browse = tk.Toplevel(window)
     browse.title("Browse Online")
-    browse.geometry("400x450")
 
     # Search row
     query_row = ttk.Frame(browse)
@@ -848,17 +925,19 @@ def open_browse_window():
 
         details = tk.Toplevel(browse)
         details.title(meal["strMeal"])
-        ttk.Label(details, text=meal["strMeal"], style="Title.TLabel").pack(anchor="w", padx=10, pady=(10, 5))
-        ttk.Label(details, text="Category: " + (meal.get("strCategory") or "-")).pack(anchor="w", padx=10)
+        # Everything goes in a scrollable frame
+        body = make_scrollable(details)
+        ttk.Label(body, text=meal["strMeal"], style="Title.TLabel").pack(anchor="w", padx=10, pady=(10, 5))
+        ttk.Label(body, text="Category: " + (meal.get("strCategory") or "-")).pack(anchor="w", padx=10)
 
         # Ingredients
-        ttk.Label(details, text="Ingredients:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+        ttk.Label(body, text="Ingredients:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
         for measure, name in get_meal_ingredients(meal):
-            ttk.Label(details, text="• " + (measure + " " + name).strip()).pack(anchor="w", padx=20)
+            ttk.Label(body, text="• " + (measure + " " + name).strip()).pack(anchor="w", padx=20)
 
         # Instructions (a Text box, since they can be long)
-        ttk.Label(details, text="Instructions:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
-        instructions = tk.Text(details, width=60, height=12, wrap="word")
+        ttk.Label(body, text="Instructions:", style="Heading.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+        instructions = tk.Text(body, width=60, height=12, wrap="word")
         instructions.insert("1.0", meal.get("strInstructions") or "-")
         # Read-only
         instructions.config(state="disabled")
@@ -875,12 +954,14 @@ def open_browse_window():
             refresh_list()
             messagebox.showinfo("Saved", "'" + meal["strMeal"] + "' was saved to your Recipe Box.", parent=details)
 
-        ttk.Button(details, text="Save to Recipe Box", style="Bold.TButton", width=20, command=save_to_box).pack(pady=(0, 10))
+        ttk.Button(body, text="Save to Recipe Box", style="Bold.TButton", width=20, command=save_to_box).pack(pady=(0, 10))
+        place_window(details)
 
     # Search with the button or Enter; double-click a result to view it
     ttk.Button(query_row, text="Search", width=8, command=run_search).pack(side="left", padx=(5, 0))
     query_entry.bind("<Return>", search_on_enter)
     results_list.bind("<Double-Button-1>", view_result)
+    place_window(browse, 450, 500)
 
 def open_import_window():
     """Paste a recipe link and import it into the Recipe Box."""
@@ -958,12 +1039,12 @@ def open_import_window():
 
     # Tip for sites that block the app
     ttk.Label(importer, text="Site blocked? Open the recipe in your browser, press Ctrl+S to save it\nas \"Webpage, HTML only\", then click From file...", justify="left", style="Tip.TLabel").pack(anchor="w", padx=10, pady=(0, 10))
+    place_window(importer)
 
 def open_make_window():
     """Find recipes you can make with the ingredients you have."""
     maker = tk.Toplevel(window)
     maker.title("What can I make?")
-    maker.geometry("450x450")
 
     ttk.Label(maker, text="Ingredients you have (separate with commas):").pack(anchor="w", padx=10, pady=(10, 0))
     have_row = ttk.Frame(maker)
@@ -1013,6 +1094,7 @@ def open_make_window():
     ttk.Button(have_row, text="Find recipes", width=12, command=find_recipes).pack(side="left", padx=(5, 0))
     have_entry.bind("<Return>", find_on_enter)
     results_list.bind("<Double-Button-1>", open_result)
+    place_window(maker, 450, 500)
 
 def open_grocery_window():
     """Combine the ingredients of several recipes into one shopping list."""
@@ -1109,6 +1191,7 @@ def open_grocery_window():
     ttk.Button(button_row, text="Make list", style="Bold.TButton", width=10, command=make_list).pack(side="left")
     ttk.Button(button_row, text="Copy", width=8, command=copy_list).pack(side="left", padx=(5, 0))
     ttk.Button(button_row, text="Save as...", width=10, command=save_list).pack(side="left", padx=(5, 0))
+    place_window(grocery)
 
 # Help text for the Instructions window
 HELP_TEXT = """RECIPE BOX
@@ -1145,6 +1228,7 @@ SERVING SCALER
   Every amount updates to match.
 - Recipes without servings show Batches instead (0.5 = half, 2 = double).
 - Amounts that aren't numbers, like "to serve", stay the same.
+- Long recipes scroll: use the scrollbar or the mouse wheel.
 
 PRINTING
 - Open a recipe and click Print. It prints on your default printer
@@ -1164,6 +1248,7 @@ For those:
 4. In Import from URL, click From file... and pick the saved file.
 
 GOOD TO KNOW
+- Click About to see the version and a link to the project on GitHub.
 - Your recipes are saved in recipes.db, next to the app.
 - Amounts must be numbers like 2 or 1.5 (type 0.5, not 1/2).
 - Imported recipes keep each ingredient as written on the site,
@@ -1183,35 +1268,52 @@ def open_instructions():
     help_text.config(state="disabled")
     help_text.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=10)
     scrollbar.config(command=help_text.yview)
+    place_window(help_window)
+
+def open_about():
+    """Show the app's version, author and GitHub link."""
+    about = tk.Toplevel(window)
+    about.title("About " + APP_NAME)
+    about.resizable(False, False)
+    ttk.Label(about, text=APP_NAME, style="Title.TLabel").pack(padx=40, pady=(20, 0))
+    ttk.Label(about, text="Version " + APP_VERSION).pack()
+    ttk.Label(about, text="Your recipe box, with online recipes and grocery lists.", style="Tip.TLabel").pack(padx=20, pady=(5, 15))
+    ttk.Label(about, text="Made by " + APP_AUTHOR).pack()
+
+    def open_github(event):
+        """Open the GitHub page in the web browser."""
+        webbrowser.open(GITHUB_URL)
+
+    # A label that works like a link
+    link = ttk.Label(about, text=GITHUB_URL, foreground=ACCENT_COLOR, cursor="hand2")
+    link.pack()
+    link.bind("<Button-1>", open_github)
+    ttk.Label(about, text=COPYRIGHT, style="Tip.TLabel").pack(padx=20, pady=(15, 0))
+    ttk.Button(about, text="Close", width=10, command=about.destroy).pack(pady=(10, 20))
+    place_window(about)
 
 # Double-click a recipe to view it; typing in the search box filters the list
 recipe_list.bind("<Double-Button-1>", view_selected)
 search_entry.bind("<KeyRelease>", search_changed)
 
-# Buttons
-add_button = ttk.Button(window, text="Add Recipe", style="Bold.TButton", command=open_recipe_form)
-add_button.pack(pady=(0, 5))
-
-edit_button = ttk.Button(window, text="Edit", command=edit_selected)
-edit_button.pack(pady=(0, 5))
-
-browse_button = ttk.Button(window, text="Browse Online", command=open_browse_window)
-browse_button.pack(pady=(0, 5))
-
-import_button = ttk.Button(window, text="Import from URL", command=open_import_window)
-import_button.pack(pady=(0, 5))
-
-make_button = ttk.Button(window, text="What can I make?", command=open_make_window)
-make_button.pack(pady=(0, 5))
-
-grocery_button = ttk.Button(window, text="Grocery List", command=open_grocery_window)
-grocery_button.pack(pady=(0, 5))
-
-delete_button = ttk.Button(window, text="Delete", command=delete_selected)
-delete_button.pack(pady=(0, 5))
-
-instructions_button = ttk.Button(window, text="Instructions", command=open_instructions)
-instructions_button.pack(pady=(0, 10))
+# Buttons in two columns: (text, command, style)
+button_grid = ttk.Frame(window)
+button_grid.pack(pady=(0, 10))
+buttons = [
+    ("Add Recipe", open_recipe_form, "Bold.TButton"),
+    ("Edit", edit_selected, "TButton"),
+    ("Delete", delete_selected, "TButton"),
+    ("Grocery List", open_grocery_window, "TButton"),
+    ("Browse Online", open_browse_window, "TButton"),
+    ("Import from URL", open_import_window, "TButton"),
+    ("What can I make?", open_make_window, "TButton"),
+    ("Instructions", open_instructions, "TButton"),
+]
+# enumerate counts 0, 1, 2...: // 2 gives the row, % 2 the column
+for number, (text, command, style_name) in enumerate(buttons):
+    ttk.Button(button_grid, text=text, command=command, style=style_name).grid(row=number // 2, column=number % 2, padx=4, pady=4)
+# About sits alone on the last row, centered across both columns
+ttk.Button(button_grid, text="About", command=open_about).grid(row=len(buttons) // 2, column=0, columnspan=2, pady=4)
 
 refresh_list()
 window.mainloop()

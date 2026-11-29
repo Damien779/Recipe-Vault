@@ -1,0 +1,31 @@
+# Version details shown in the .exe's Properties > Details tab.
+# Used by PyInstaller's --version-file option. Keep the version
+# numbers in step with APP_VERSION in recipe_vault.py.
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable('040904B0', [
+        StringStruct('CompanyName', 'Damien Redd'),
+        StringStruct('FileDescription', 'Recipe Vault'),
+        StringStruct('FileVersion', '1.0.0'),
+        StringStruct('InternalName', 'Recipe Vault'),
+        StringStruct('LegalCopyright', 'Copyright (c) 2026 Damien Redd. All rights reserved.'),
+        StringStruct('OriginalFilename', 'Recipe Vault.exe'),
+        StringStruct('ProductName', 'Recipe Vault'),
+        StringStruct('ProductVersion', '1.0.0'),
+        StringStruct('Comments', 'https://github.com/Damien779/Recipe-Vault')
+      ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

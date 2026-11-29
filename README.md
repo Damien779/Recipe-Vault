@@ -3,11 +3,13 @@
 A desktop recipe app written in Python, built as a learning project.
 
 ## What it does now
-- Opens a **Recipe Vault** window that lists every recipe saved in the database
-- Uses a warm farmhouse-style interface with cream, beige, tomato-red and brown colors
+- Opens a **Recipe Vault** window that lists every recipe saved in the database, with the main buttons in two columns below the list
+- Uses a warm farmhouse-style interface with cream, beige, tomato-red and brown colors, and its own recipe-card icon on every window
+- Opens every window centered over the main window, sized to fit on the screen
 - **Add Recipe**: opens a form for the name, category, servings, steps and ingredients. The name is required. Add ingredients one at a time (amount, unit, name) with the **Add** button; they're saved with the recipe when you click **Save**.
 - **View**: double-click a recipe to open a window with its category, ingredients and steps. Empty fields show `-`, and whole amounts show without a decimal (`2`, not `2.0`).
 - **Serving scaler**: in the recipe window, change the **Servings** box and every amount updates (4 → 6 servings turns `1 lb` into `1 1/2 lb`). Recipes without servings show a **Batches** box instead (0.5 = half, 2 = double).
+- **Scrolling**: long recipe windows (your recipes and Browse Online results) scroll with a scrollbar or the mouse wheel instead of growing taller than the screen.
 - **Print**: from the recipe window, click **Print** to send a text copy containing the currently scaled ingredients and steps to the default printer.
 - **Edit**: select a recipe and click **Edit** to change it in the same form. You can add ingredients, or select one and click **Remove selected ingredient**.
 - **Search**: type in the **Search** box above the list to filter recipes by name or category as you type. The list is sorted alphabetically.
@@ -18,6 +20,7 @@ A desktop recipe app written in Python, built as a learning project.
 - **What can I make?**: type the ingredients you have (like `eggs, flour, milk`) and see your recipes ranked by how few ingredients you're missing. Salt, pepper and water can be ignored with a checkbox. Double-click a result to open it.
 - **Grocery List**: select several recipes and click **Make list** to combine their ingredients into one shopping list (matching ingredients are added together, like `50 ml` + `300 ml` milk = `350 ml`). **Copy** it or **Save as...** a text file.
 - **Instructions**: a help window explaining every feature.
+- **About**: shows the version, the author and a clickable link to this GitHub page.
 
 ## Planned features
 - **Favorites**: star recipes and filter the list to just those
@@ -28,11 +31,12 @@ A desktop recipe app written in Python, built as a learning project.
 - **Browse Online: done.** Search TheMealDB, view a recipe and save it to the Recipe Box.
 - **Import from URL: done.** Import from a link or from a page saved in your browser.
 - **What can I make?, serving scaler, grocery list: done.**
-- **Interface formatting: done.** The app uses a consistent farmhouse-style theme across ttk controls, list boxes, text fields and scrollbars.
+- **Interface formatting: done.** The app uses a consistent farmhouse-style theme across ttk controls, list boxes, text fields and scrollbars, a two-column button layout, centered windows and a custom icon.
+- **Windows .exe: done.** Packaged with PyInstaller, with the icon and version details built in.
 - **Next up:** favorites.
 
 ## Requirements
-- Python 3 on Windows (uses the built-in `sqlite3`, `tkinter`, `json`, `os`, `re` and `tempfile` modules)
+- Python 3 on Windows (uses the built-in `sqlite3`, `tkinter`, `json`, `os`, `re`, `sys`, `tempfile` and `webbrowser` modules)
 - Two packages: `requests` (Browse Online and Import from URL) and `beautifulsoup4` (reading web pages):
 
 ```powershell
@@ -51,13 +55,26 @@ The first run creates `recipes.db` beside the app:
 
 The location does not depend on the terminal's current working directory. The database holds your own recipes and is not committed to Git.
 
-For a packaged Windows build, PyInstaller can be used after installing it:
+## Building the .exe
+
+The app can be packaged as a single Windows program with [PyInstaller](https://pyinstaller.org/), so it runs on a PC without Python installed:
 
 ```powershell
-pyinstaller --onefile --windowed recipe_vault.py
+pip install pyinstaller
+pyinstaller --noconfirm --onefile --windowed --name "Recipe Vault" --icon recipe_vault.ico --add-data "recipe_vault.ico;." --version-file version_info.txt recipe_vault.py
 ```
 
-The generated executable is placed in `dist\`; move or keep it with its `recipes.db` to preserve saved recipes.
+- `--noconfirm` replaces the previous build without asking
+- `--onefile` packs everything into one `.exe`
+- `--windowed` hides the console window
+- `--name "Recipe Vault"` names it `Recipe Vault.exe`
+- `--icon recipe_vault.ico` gives the `.exe` file its icon
+- `--add-data "recipe_vault.ico;."` bundles a copy of the icon so the app's windows can use it too
+- `--version-file version_info.txt` adds the version, description and copyright shown in the `.exe`'s **Properties > Details** tab
+
+Close Recipe Vault before rebuilding; Windows locks a running `.exe`. When you change the version, update both `APP_VERSION` in `recipe_vault.py` and the numbers in `version_info.txt`.
+
+The program is created in `dist\`. It makes its own `recipes.db` next to the `.exe`, so copy your existing `recipes.db` there to keep your recipes. `build\`, `dist\` and the `.spec` file aren't committed to Git. Rebuild the `.exe` after changing the code.
 
 ## Good to know
 - Deleting a recipe is permanent once you click Yes. There's no undo, and `recipes.db` isn't in Git, so back it up yourself if your recipes matter.
@@ -72,6 +89,8 @@ The generated executable is placed in `dist\`; move or keep it with its `recipes
 
 ## Files
 - `recipe_vault.py`: the app
+- `recipe_vault.ico`: the app icon (used by the `.exe` and every window)
+- `version_info.txt`: version details for the `.exe` (used by PyInstaller)
 - `requirements.txt`: Python packages to install (`requests`, `beautifulsoup4`)
 - `schema.sql`: scratch copy of the table definitions (the app uses the copy inside `recipe_vault.py`)
 
