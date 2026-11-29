@@ -198,6 +198,19 @@ def search_online(query):
     # "meals" is null (None) when nothing matched, so use an empty list instead
     return data["meals"] or []
 
+def get_meal_ingredients(meal):
+    """Return a meal's ingredients as a list of (measure, name) tuples."""
+    ingredients = []
+    # TheMealDB numbers its ingredient fields 1 to 20
+    for number in range(1, 21):                                          # 1
+        name = meal.get("strIngredient" + str(number))                 # 2
+        measure = meal.get("strMeasure" + str(number))
+        # Skip empty slots ("" or None)
+        if not name or not name.strip():
+            continue
+        ingredients.append((measure.strip() if measure else "", name.strip()))   # 3
+    return ingredients 
+
 # ---------------------------------------------------------------------------
 # Start the app
 # ---------------------------------------------------------------------------
@@ -454,9 +467,37 @@ def open_browse_window():
     def search_on_enter(event):
         """Pressing Enter searches too."""
         run_search()
+        
+    def view_result(event):
+        """Show the selected online recipe's details."""
+        selection = results_list.curselection()
+        if not selection:
+            return
+        # The meal dict at the same position as the selected name
+        meal = results[selection[0]]
+
+        details = tk.Toplevel(browse)
+        details.title(meal["strMeal"])
+        tk.Label(details, text=meal["strMeal"], font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))   # 1
+        tk.Label(details, text="Category: " + (meal.get("strCategory") or "-")).pack(anchor="w", padx=10)
+
+        # Ingredients
+        tk.Label(details, text="Ingredients:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+        for measure, name in get_meal_ingredients(meal):                                                                    # 2
+            tk.Label(details, text="• " + (measure + " " + name).strip()).pack(anchor="w", padx=20)
+
+        # Instructions can be long, so use a scrolling Text box instead of a Label
+        tk.Label(details, text="Instructions:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+        instructions = tk.Text(details, width=60, height=12, wrap="word")
+        instructions.insert("1.0", meal.get("strInstructions") or "-")                                                 # 3
+        # Read-only, so the text can't be edited
+        instructions.config(state="disabled")
+        instructions.pack(padx=10, pady=(0, 10))
 
     tk.Button(query_row, text="Search", command=run_search).pack(side="left", padx=(5, 0))
     query_entry.bind("<Return>", search_on_enter)
+        
+    results_list.bind("<Double-Button-1>", view_result)                                                                  # 4
 
 # Double-click a recipe to view it; typing in the search box filters the list
 recipe_list.bind("<Double-Button-1>", view_selected)
