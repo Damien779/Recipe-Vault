@@ -25,6 +25,7 @@ GitHub:  https://github.com/Damien779/Recipe-Vault
 Copyright (c) 2026 Damien Redd. All rights reserved.
 """
 
+import json
 import os
 import sqlite3
 import tkinter as tk
@@ -32,6 +33,7 @@ from tkinter import messagebox
 
 # Third-party package (pip install requests)
 import requests
+from bs4 import BeautifulSoup
 
 # The database always lives next to this script, wherever the app is started from
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -39,6 +41,9 @@ DB_FILE = os.path.join(APP_DIR, "recipes.db")
 
 # TheMealDB's free API (the 1 is the free test key)
 API_URL = "https://www.themealdb.com/api/json/v1/1/"
+
+# Identify the app to websites; some sites block scripts anyway
+HEADERS = {"User-Agent": "RecipeVault/1.0 (personal recipe app)"}
 
 # ---------------------------------------------------------------------------
 # Database schema
@@ -86,13 +91,13 @@ def init_db():
     conn.commit()
     conn.close()
 
-def add_recipe(name, category, servings, steps):
+def add_recipe(name, category, servings, steps, source_url=None):
     """Save a new recipe and return its id."""
     conn = sqlite3.connect(DB_FILE)
     conn.execute("PRAGMA foreign_keys = ON")
     cursor = conn.execute(
-        "INSERT INTO recipes (name, category, servings, steps) VALUES (?, ?, ?, ?)",
-        (name, category, servings, steps)
+        "INSERT INTO recipes (name, category, servings, steps, source_url) VALUES (?, ?, ?, ?, ?)",   # 1
+        (name, category, servings, steps, source_url)                                                 # 2
     )
     recipe_id = cursor.lastrowid
     conn.commit()
@@ -210,11 +215,81 @@ def get_meal_ingredients(meal):
         ingredients.append((measure.strip() if measure else "", name.strip()))
     return ingredients
 
+def find_recipe_in(data):
+    """Return the Recipe dict inside JSON-LD data, or None."""
+    # Some sites wrap everything in a list
+    if isinstance(data, list):
+        for item in data:
+            recipe = find_recipe_in(item)
+            if recipe:
+                return recipe
+        return None
+    if isinstance(data, dict):
+        # "@type" can be "Recipe" or a list like ["Recipe", "NewsArticle"]
+        kind = data.get("@type")
+        if kind == "Recipe" or (isinstance(kind, list) and "Recipe" in kind):
+            return data
+        # Some sites put it inside "@graph"
+        if "@graph" in data:
+            return find_recipe_in(data["@graph"])
+    return None
+
+def find_recipe_data(url):
+    """Download a recipe page and return its Recipe data (a dict), or None."""
+    response = requests.get(url, headers=HEADERS, timeout=10)
+    response.raise_for_status()
+    # Parse the HTML so it can be searched
+    soup = BeautifulSoup(response.text, "html.parser")                          # 1
+    # Recipe data hides in <script type="application/ld+json"> tags
+    for tag in soup.find_all("script", type="application/ld+json"):               # 2
+        try:
+            data = json.loads(tag.string or "")                                  # 3
+        except json.JSONDecodeError:
+            # Skip tags with broken JSON
+            continue
+        recipe = find_recipe_in(data)
+        if recipe:
+            return recipe
+    # No recipe data on this page
+    return None    # 4
+
+def get_web_steps(recipe):
+    """Return a web recipe's instructions as one string, one step per line."""
+    instructions = recipe.get("recipeInstructions") or []
+    # Some sites give one plain string
+    if isinstance(instructions, str):                                       # 3
+        return instructions.strip()
+    steps = []
+    for step in instructions:
+        if isinstance(step, dict):
+            # A HowToStep keeps its words in "text"
+            steps.append(step.get("text", "").strip())                       # 4
+        else:
+            steps.append(str(step).strip())
+    # Join the steps with a line break between each
+    return "\n".join(steps)                                                  # 5
+
+def save_web_recipe(recipe, url):
+    """Save a recipe from a web page to the Recipe Box and return its id."""
+    # Category can be text or a list like ["Breakfast", "Dessert"]
+    category = recipe.get("recipeCategory") or ""
+    if isinstance(category, list):
+        category = ", ".join(category)
+    new_id = add_recipe(recipe.get("name") or "Untitled recipe", category, None, get_web_steps(recipe), source_url=url)   # 6
+    # Each ingredient is one line like "100g plain flour", so it all goes in name
+    for line in recipe.get("recipeIngredient") or []:
+        add_ingredient(new_id, line.strip(), None, None)
+    return new_id
+
 # ---------------------------------------------------------------------------
 # Start the app
 # ---------------------------------------------------------------------------
 
 init_db()
+
+url = "https://www.bbcgoodfood.com/recipes/easy-pancakes"
+new_id = save_web_recipe(find_recipe_data(url), url)
+print("Saved as recipe", new_id)
 
 # ---------------------------------------------------------------------------
 # GUI (Recipe Box window)
