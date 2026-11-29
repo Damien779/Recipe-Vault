@@ -11,11 +11,13 @@ Features (working now):
     - Delete a recipe (asks Yes/No first)
     - Browse Online: search TheMealDB, view a recipe and save it to the Recipe Box
     - Import from URL: paste a recipe link, or import a page saved from a browser
+    - What can I make?: rank recipes by how few ingredients you're missing
+    - Serving scaler in the recipe details window
+    - Grocery List: combine several recipes' ingredients into one list
     - Instructions window
 
 Features (planned):
-    - What can I make?: find recipes that match the ingredients you have
-    - Serving scaler and grocery list
+    - Favorites
 
 Data is saved in recipes.db, next to this script. It is not committed to Git.
 Needs two packages: pip install -r requirements.txt (requests, beautifulsoup4)
@@ -28,6 +30,7 @@ Copyright (c) 2026 Damien Redd. All rights reserved.
 
 import json
 import os
+import re
 import sqlite3
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -179,6 +182,18 @@ def get_ingredients(recipe_id):
     conn.close()
     return rows
 
+def get_all_ingredients():
+    """Return (recipe_id, recipe_name, ingredient_name) for every ingredient."""
+    conn = sqlite3.connect(DB_FILE)
+    # JOIN matches each ingredient to its recipe through recipe_id
+    cursor = conn.execute(
+        "SELECT recipes.id, recipes.name, ingredients.name "
+        "FROM recipes JOIN ingredients ON ingredients.recipe_id = recipes.id"
+    )
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
 def delete_ingredients(recipe_id):
     """Delete all of a recipe's ingredients."""
     conn = sqlite3.connect(DB_FILE)
@@ -287,6 +302,161 @@ def save_web_recipe(recipe, url):
     return new_id
 
 # ---------------------------------------------------------------------------
+# Ingredient helpers (scaling, matching, grocery lists)
+# ---------------------------------------------------------------------------
+
+# Fraction characters some recipe sites use
+UNICODE_FRACTIONS = {"½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125}
+
+# A number at the start of text: "1 1/2", "1/2", "1.5", "2", "1½" or "½"
+QUANTITY_PATTERN = re.compile(r"^\s*(\d+(?:\.\d+)?\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?(?:\s*[½¼¾⅓⅔⅛])?|[½¼¾⅓⅔⅛])")
+
+# Words that don't change what an ingredient is ("a pinch of salt")
+FILLER_WORDS = {"a", "an", "and", "of", "to", "taste", "pinch", "freshly", "ground", "black",
+                "sea", "kosher", "table", "cold", "warm", "hot", "for", "seasoning", "some"}
+
+# Ingredients most kitchens always have
+STAPLE_WORDS = {"salt", "pepper", "water"}
+
+# Measurement words, so "300ml milk" can be split into 300, "ml", "milk"
+UNIT_WORDS = {"g", "gram", "grams", "kg", "mg", "ml", "l", "litre", "litres", "liter", "liters",
+              "tsp", "teaspoon", "teaspoons", "tbsp", "tablespoon", "tablespoons", "cup", "cups",
+              "oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "pinch", "pinches",
+              "clove", "cloves", "can", "cans", "tin", "tins", "slice", "slices", "stick", "sticks"}
+
+
+def quantity_value(text):
+    """Turn quantity text like "1 1/2" or "1½" into a number, or None."""
+    for character, value in UNICODE_FRACTIONS.items():
+        text = text.replace(character, " " + str(value))
+    total = 0
+    for part in text.split():
+        if "/" in part:
+            top, bottom = part.split("/")
+            if float(bottom) == 0:
+                return None
+            total += float(top) / float(bottom)
+        else:
+            total += float(part)
+    return total
+
+def parse_quantity(text):
+    """Split "2 large eggs" into (2.0, " large eggs"), or return (None, text)."""
+    if not text:
+        return None, text
+    match = QUANTITY_PATTERN.match(text)
+    if not match:
+        return None, text
+    rest = text[match.end():]
+    # Ranges like "2-3 cloves" or "2 to 3 cloves" are left alone
+    if re.match(r"\s*(-|–|to\s)\s*\d", rest):
+        return None, text
+    return quantity_value(match.group(1)), rest
+
+def format_amount(value):
+    """Return a number as friendly text: 2, "1 1/2", "1/3" or 2.25."""
+    whole = int(value)
+    fraction = value - whole
+    if fraction < 0.01:
+        return str(whole)
+    if fraction > 0.99:
+        return str(whole + 1)
+    for amount, text in ((0.125, "1/8"), (0.25, "1/4"), (1 / 3, "1/3"), (0.5, "1/2"), (2 / 3, "2/3"), (0.75, "3/4")):
+        if abs(fraction - amount) < 0.01:
+            return text if whole == 0 else str(whole) + " " + text
+    return ("%.2f" % value).rstrip("0").rstrip(".")
+
+def scale_ingredient(amount, unit, ingredient_name, factor):
+    """Return an ingredient as text with its amount multiplied by factor."""
+    if factor == 1:
+        return format_ingredient(amount, unit, ingredient_name)
+    # Typed-in recipes store the amount as a number
+    if amount is not None:
+        return " ".join((format_amount(amount * factor) + " " + (unit or "") + " " + ingredient_name).split())
+    # TheMealDB recipes keep the measure text in unit, like "200g"
+    if unit:
+        value, rest = parse_quantity(unit)
+        if value is None:
+            return format_ingredient(None, unit, ingredient_name)
+        return " ".join((format_amount(value * factor) + rest + " " + ingredient_name).split())
+    # Web recipes keep the whole line in the name, like "100g plain flour"
+    value, rest = parse_quantity(ingredient_name)
+    if value is None:
+        return ingredient_name
+    return format_amount(value * factor) + rest
+
+def split_ingredient(amount, unit, ingredient_name):
+    """Return (amount, unit, item) for any ingredient, with amount as a number or None."""
+    if amount is not None:
+        return amount, unit or "", ingredient_name
+    if unit:
+        value, rest = parse_quantity(unit)
+        if value is None:
+            return None, unit, ingredient_name
+        return value, rest.strip(), ingredient_name
+    value, rest = parse_quantity(ingredient_name)
+    if value is None:
+        return None, "", ingredient_name
+    # Split off a unit word if there is one, like "ml" in "300ml milk"
+    words = rest.split()
+    if len(words) > 1 and words[0].lower().rstrip(".") in UNIT_WORDS:
+        return value, words[0], " ".join(words[1:])
+    return value, "", rest.strip()
+
+def ingredient_words(text):
+    """Return the set of lowercase words in text."""
+    return set(re.findall(r"[a-z]+", text.lower()))
+
+def word_forms(word):
+    """Return a word with and without plural endings, so "egg" matches "eggs"."""
+    forms = {word, word + "s", word + "es"}
+    if word.endswith("es"):
+        forms.add(word[:-2])
+    if word.endswith("s"):
+        forms.add(word[:-1])
+    return forms
+
+def is_staple(ingredient_name):
+    """True for salt, pepper or water (like "a pinch of salt")."""
+    words = ingredient_words(ingredient_name) - FILLER_WORDS
+    return bool(words) and words <= STAPLE_WORDS
+
+def has_ingredient(ingredient_name, have_terms):
+    """True if any of the terms (like "eggs" or "plain flour") is in the ingredient."""
+    words = ingredient_words(ingredient_name)
+    for term in have_terms:
+        # Every word of the term must appear, in any plural form
+        if all(word_forms(term_word) & words for term_word in term.split()):
+            return True
+    return False
+
+def recipes_you_can_make(have_text, ignore_staples):
+    """Rank recipes by how few ingredients are missing.
+
+    Returns a list of (recipe_id, recipe_name, missing) where missing is a
+    list of ingredient names. Recipes that use none of the ingredients are left out.
+    """
+    have_terms = [term.strip().lower() for term in have_text.split(",") if term.strip()]
+    # Group every ingredient by recipe: {recipe_id: (name, [ingredient names])}
+    recipes = {}
+    for recipe_id, recipe_name, ingredient_name in get_all_ingredients():
+        if recipe_id not in recipes:
+            recipes[recipe_id] = (recipe_name, [])
+        recipes[recipe_id][1].append(ingredient_name)
+
+    results = []
+    for recipe_id, (recipe_name, ingredient_names) in recipes.items():
+        needed = [name for name in ingredient_names if not (ignore_staples and is_staple(name))]
+        missing = [name for name in needed if not has_ingredient(name, have_terms)]
+        # Skip recipes that use none of the ingredients
+        if len(missing) == len(needed):
+            continue
+        results.append((recipe_id, recipe_name, missing))
+    # Fewest missing first, then alphabetical
+    results.sort(key=lambda result: (len(result[2]), result[1].lower()))
+    return results
+
+# ---------------------------------------------------------------------------
 # Start the app
 # ---------------------------------------------------------------------------
 
@@ -308,7 +478,7 @@ def format_ingredient(amount, unit, ingredient_name):
 # Main window
 window = tk.Tk()
 window.title("Recipe Vault")
-window.geometry("400x580")
+window.geometry("400x650")
 
 # Search box
 search_row = tk.Frame(window)
@@ -361,7 +531,10 @@ def view_selected(event):
     selection = recipe_list.curselection()
     if not selection:
         return
-    recipe_id = recipe_ids[selection[0]]
+    show_recipe(recipe_ids[selection[0]])
+
+def show_recipe(recipe_id):
+    """Show a recipe's details, with a serving scaler, in a new window."""
     row = get_recipe(recipe_id)
     if row is None:
         return
@@ -371,15 +544,44 @@ def view_selected(event):
     view.title(name)
     tk.Label(view, text=name, font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=10, pady=(10, 5))
     tk.Label(view, text="Category: " + (category or "-")).pack(anchor="w", padx=10)
-    tk.Label(view, text="Servings: " + str(servings or "-")).pack(anchor="w", padx=10)
 
-    # Ingredients
+    # Serving scaler: servings if the recipe has them, otherwise batches
+    base = servings or 1
+    scale_row = tk.Frame(view)
+    scale_row.pack(anchor="w", padx=10, pady=(5, 0))
+    tk.Label(scale_row, text="Servings:" if servings else "Batches:").pack(side="left")
+    scale_value = tk.StringVar()
+    if servings:
+        scale_box = tk.Spinbox(scale_row, from_=1, to=99, increment=1, width=5, textvariable=scale_value)
+    else:
+        scale_box = tk.Spinbox(scale_row, values=("0.5", "1", "1.5", "2", "3", "4"), width=5, textvariable=scale_value)
+    scale_box.pack(side="left", padx=(5, 0))
+    scale_value.set(str(base))
+
+    # Ingredients, with their labels kept so the scaler can update them
     tk.Label(view, text="Ingredients:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
+    ingredient_labels = []
     ingredient_rows = get_ingredients(recipe_id)
     if not ingredient_rows:
         tk.Label(view, text="-").pack(anchor="w", padx=10)
     for amount, unit, ingredient_name in ingredient_rows:
-        tk.Label(view, text="• " + format_ingredient(amount, unit, ingredient_name)).pack(anchor="w", padx=20)
+        label = tk.Label(view, text="• " + format_ingredient(amount, unit, ingredient_name))
+        label.pack(anchor="w", padx=20)
+        ingredient_labels.append((label, amount, unit, ingredient_name))
+
+    def update_amounts(*args):
+        """Rescale every ingredient when the servings box changes."""
+        try:
+            factor = float(scale_value.get()) / base
+        except ValueError:
+            return
+        if factor <= 0:
+            return
+        for label, amount, unit, ingredient_name in ingredient_labels:
+            label.config(text="• " + scale_ingredient(amount, unit, ingredient_name, factor))
+
+    # Run update_amounts whenever the servings value changes
+    scale_value.trace_add("write", update_amounts)
 
     # Steps
     tk.Label(view, text="Steps:", font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 0))
@@ -664,6 +866,157 @@ def open_import_window():
     # Tip for sites that block the app
     tk.Label(importer, text="Site blocked? Open the recipe in your browser, press Ctrl+S to save it\nas \"Webpage, HTML only\", then click From file...", justify="left", fg="gray30").pack(anchor="w", padx=10, pady=(0, 10))
 
+def open_make_window():
+    """Find recipes you can make with the ingredients you have."""
+    maker = tk.Toplevel(window)
+    maker.title("What can I make?")
+    maker.geometry("450x450")
+
+    tk.Label(maker, text="Ingredients you have (separate with commas):").pack(anchor="w", padx=10, pady=(10, 0))
+    have_row = tk.Frame(maker)
+    have_row.pack(fill="x", padx=10)
+    have_entry = tk.Entry(have_row)
+    have_entry.pack(side="left", fill="x", expand=True)
+
+    ignore_staples = tk.BooleanVar(value=True)
+    tk.Checkbutton(maker, text="Don't count salt, pepper and water", variable=ignore_staples).pack(anchor="w", padx=10)
+
+    # Results, with recipe ids kept in the same order
+    results_list = tk.Listbox(maker, font=("Segoe UI", 11))
+    results_list.pack(fill="both", expand=True, padx=10, pady=10)
+    result_ids = []
+
+    def find_recipes():
+        """Rank recipes by how few ingredients are missing."""
+        have_text = have_entry.get().strip()
+        if not have_text:
+            return
+        results_list.delete(0, tk.END)
+        result_ids.clear()
+        for recipe_id, recipe_name, missing in recipes_you_can_make(have_text, ignore_staples.get()):
+            if not missing:
+                text = recipe_name + "  —  ready to make!"
+            else:
+                # Show up to 3 missing ingredients, without their amounts
+                names = [parse_quantity(name)[1].strip()[:25] for name in missing[:3]]
+                more = ", ..." if len(missing) > 3 else ""
+                text = recipe_name + "  —  missing " + str(len(missing)) + ": " + ", ".join(names) + more
+            results_list.insert(tk.END, text)
+            result_ids.append(recipe_id)
+        if not result_ids:
+            messagebox.showinfo("No matches", "None of your recipes use those ingredients.", parent=maker)
+
+    def find_on_enter(event):
+        """Pressing Enter searches too."""
+        find_recipes()
+
+    def open_result(event):
+        """Show the double-clicked recipe."""
+        selection = results_list.curselection()
+        if selection:
+            show_recipe(result_ids[selection[0]])
+
+    # Find with the button or Enter; double-click a result to view it
+    tk.Button(have_row, text="Find recipes", command=find_recipes).pack(side="left", padx=(5, 0))
+    have_entry.bind("<Return>", find_on_enter)
+    results_list.bind("<Double-Button-1>", open_result)
+
+def open_grocery_window():
+    """Combine the ingredients of several recipes into one shopping list."""
+    grocery = tk.Toplevel(window)
+    grocery.title("Grocery List")
+
+    tk.Label(grocery, text="Select recipes (click each one you want):").pack(anchor="w", padx=10, pady=(10, 0))
+    # selectmode="multiple" lets you pick more than one; exportselection=False
+    # keeps the selection when you click somewhere else
+    pick_list = tk.Listbox(grocery, selectmode="multiple", exportselection=False, height=8, width=50)
+    pick_list.pack(fill="x", padx=10)
+    pick_ids = []
+    for recipe_id, recipe_name, category in get_all_recipes():
+        pick_list.insert(tk.END, recipe_name)
+        pick_ids.append(recipe_id)
+
+    # The finished list (read-only, with a scrollbar)
+    list_row = tk.Frame(grocery)
+    list_row.pack(fill="both", expand=True, padx=10, pady=(10, 0))
+    scrollbar = tk.Scrollbar(list_row)
+    scrollbar.pack(side="right", fill="y")
+    list_text = tk.Text(list_row, width=50, height=15, wrap="word", state="disabled", yscrollcommand=scrollbar.set)
+    list_text.pack(side="left", fill="both", expand=True)
+    scrollbar.config(command=list_text.yview)
+
+    def make_list():
+        """Combine the selected recipes' ingredients, adding up matching ones."""
+        selection = pick_list.curselection()
+        if not selection:
+            messagebox.showinfo("No recipes", "Select at least one recipe first.", parent=grocery)
+            return
+        # {(unit, item, has no amount): [amount, unit, item]}
+        combined = {}
+        for index in selection:
+            for amount, unit, ingredient_name in get_ingredients(pick_ids[index]):
+                amount, unit, item = split_ingredient(amount, unit, ingredient_name)
+                key = (unit.lower(), item.lower(), amount is None)
+                if key in combined:
+                    # Same ingredient and unit: add the amounts together
+                    if amount is not None:
+                        combined[key][0] += amount
+                else:
+                    combined[key] = [amount, unit, item]
+
+        lines = []
+        for amount, unit, item in sorted(combined.values(), key=lambda entry: entry[2].lower()):
+            if amount is not None:
+                lines.append("• " + " ".join((format_amount(amount) + " " + unit + " " + item).split()))
+            elif unit:
+                lines.append("• " + item + " (" + unit + ")")
+            else:
+                lines.append("• " + item)
+        names = [pick_list.get(index) for index in selection]
+        text = "Grocery list for: " + ", ".join(names) + "\n\n" + "\n".join(lines)
+
+        # Text boxes must be enabled to change them, then disabled again
+        list_text.config(state="normal")
+        list_text.delete("1.0", tk.END)
+        list_text.insert("1.0", text)
+        list_text.config(state="disabled")
+
+    def copy_list():
+        """Copy the grocery list to the clipboard."""
+        text = list_text.get("1.0", tk.END).strip()
+        if not text:
+            return
+        grocery.clipboard_clear()
+        grocery.clipboard_append(text)
+        messagebox.showinfo("Copied", "The grocery list was copied. Paste it anywhere with Ctrl+V.", parent=grocery)
+
+    def save_list():
+        """Save the grocery list as a text file."""
+        text = list_text.get("1.0", tk.END).strip()
+        if not text:
+            return
+        path = filedialog.asksaveasfilename(
+            parent=grocery,
+            title="Save grocery list",
+            defaultextension=".txt",
+            initialfile="grocery list.txt",
+            filetypes=[("Text files", "*.txt")]
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(text + "\n")
+        except OSError:
+            messagebox.showerror("Couldn't save", "The file couldn't be saved there.", parent=grocery)
+
+    # Make, Copy and Save buttons on one row
+    button_row = tk.Frame(grocery)
+    button_row.pack(pady=10)
+    tk.Button(button_row, text="Make list", command=make_list).pack(side="left")
+    tk.Button(button_row, text="Copy", command=copy_list).pack(side="left", padx=(5, 0))
+    tk.Button(button_row, text="Save as...", command=save_list).pack(side="left", padx=(5, 0))
+
 # Help text for the Instructions window
 HELP_TEXT = """RECIPE BOX
 - Add Recipe: fill in the name (required), category, servings and steps.
@@ -686,6 +1039,24 @@ IMPORT FROM URL
 - Paste it into the Recipe link box and click Add (or press Enter).
 - Works with most recipe sites that include standard recipe data,
   like BBC Good Food.
+
+WHAT CAN I MAKE?
+- Type the ingredients you have, separated by commas (like: eggs, flour, milk)
+  and press Enter or click Find recipes.
+- Recipes are listed with the fewest missing ingredients first.
+- Leave "Don't count salt, pepper and water" ticked to ignore those.
+- Double-click a result to open it.
+
+SERVING SCALER
+- Open a recipe (double-click it) and change the Servings box.
+  Every amount updates to match.
+- Recipes without servings show Batches instead (0.5 = half, 2 = double).
+- Amounts that aren't numbers, like "to serve", stay the same.
+
+GROCERY LIST
+- Click Grocery List, then click each recipe you want (click again to unselect).
+- Click Make list. Matching ingredients are added together.
+- Click Copy to paste the list somewhere else, or Save as... for a text file.
 
 IMPORT FROM A SAVED PAGE
 Some sites (like AllRecipes) block apps from downloading their pages.
@@ -732,6 +1103,12 @@ browse_button.pack(pady=(0, 5))
 
 import_button = tk.Button(window, text="Import from URL", command=open_import_window)
 import_button.pack(pady=(0, 5))
+
+make_button = tk.Button(window, text="What can I make?", command=open_make_window)
+make_button.pack(pady=(0, 5))
+
+grocery_button = tk.Button(window, text="Grocery List", command=open_grocery_window)
+grocery_button.pack(pady=(0, 5))
 
 delete_button = tk.Button(window, text="Delete", command=delete_selected)
 delete_button.pack(pady=(0, 5))
