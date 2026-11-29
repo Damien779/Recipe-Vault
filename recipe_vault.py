@@ -10,14 +10,15 @@ Features (working now):
     - View a recipe's details (double-click)
     - Delete a recipe (asks Yes/No first)
     - Browse Online: search TheMealDB, view a recipe and save it to the Recipe Box
+    - Import from URL: paste a recipe link, or import a page saved from a browser
+    - Instructions window
 
 Features (planned):
     - What can I make?: find recipes that match the ingredients you have
-    - Import from URL: pull a recipe from a public recipe web page
     - Serving scaler and grocery list
 
 Data is saved in recipes.db, next to this script. It is not committed to Git.
-Needs the requests package: pip install requests
+Needs two packages: pip install -r requirements.txt (requests, beautifulsoup4)
 
 Author:  Damien Redd
 GitHub:  https://github.com/Damien779/Recipe-Vault
@@ -29,9 +30,9 @@ import json
 import os
 import sqlite3
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
-# Third-party package (pip install requests)
+# Third-party packages (pip install -r requirements.txt)
 import requests
 from bs4 import BeautifulSoup
 
@@ -42,7 +43,7 @@ DB_FILE = os.path.join(APP_DIR, "recipes.db")
 # TheMealDB's free API (the 1 is the free test key)
 API_URL = "https://www.themealdb.com/api/json/v1/1/"
 
-# Identify the app to websites; some sites block scripts anyway
+# Identify the app to websites (some sites block apps anyway)
 HEADERS = {"User-Agent": "RecipeVault/1.0 (personal recipe app)"}
 
 # ---------------------------------------------------------------------------
@@ -96,8 +97,8 @@ def add_recipe(name, category, servings, steps, source_url=None):
     conn = sqlite3.connect(DB_FILE)
     conn.execute("PRAGMA foreign_keys = ON")
     cursor = conn.execute(
-        "INSERT INTO recipes (name, category, servings, steps, source_url) VALUES (?, ?, ?, ?, ?)",   # 1
-        (name, category, servings, steps, source_url)                                                 # 2
+        "INSERT INTO recipes (name, category, servings, steps, source_url) VALUES (?, ?, ?, ?, ?)",
+        (name, category, servings, steps, source_url)
     )
     recipe_id = cursor.lastrowid
     conn.commit()
@@ -238,12 +239,16 @@ def find_recipe_data(url):
     """Download a recipe page and return its Recipe data (a dict), or None."""
     response = requests.get(url, headers=HEADERS, timeout=10)
     response.raise_for_status()
+    return find_recipe_in_html(response.text)
+
+def find_recipe_in_html(html):
+    """Return the Recipe data (a dict) from a page's HTML, or None."""
     # Parse the HTML so it can be searched
-    soup = BeautifulSoup(response.text, "html.parser")                          # 1
+    soup = BeautifulSoup(html, "html.parser")
     # Recipe data hides in <script type="application/ld+json"> tags
-    for tag in soup.find_all("script", type="application/ld+json"):               # 2
+    for tag in soup.find_all("script", type="application/ld+json"):
         try:
-            data = json.loads(tag.string or "")                                  # 3
+            data = json.loads(tag.string or "")
         except json.JSONDecodeError:
             # Skip tags with broken JSON
             continue
@@ -251,23 +256,23 @@ def find_recipe_data(url):
         if recipe:
             return recipe
     # No recipe data on this page
-    return None    # 4
+    return None
 
 def get_web_steps(recipe):
     """Return a web recipe's instructions as one string, one step per line."""
     instructions = recipe.get("recipeInstructions") or []
     # Some sites give one plain string
-    if isinstance(instructions, str):                                       # 3
+    if isinstance(instructions, str):
         return instructions.strip()
     steps = []
     for step in instructions:
         if isinstance(step, dict):
             # A HowToStep keeps its words in "text"
-            steps.append(step.get("text", "").strip())                       # 4
+            steps.append(step.get("text", "").strip())
         else:
             steps.append(str(step).strip())
     # Join the steps with a line break between each
-    return "\n".join(steps)                                                  # 5
+    return "\n".join(steps)
 
 def save_web_recipe(recipe, url):
     """Save a recipe from a web page to the Recipe Box and return its id."""
@@ -275,7 +280,7 @@ def save_web_recipe(recipe, url):
     category = recipe.get("recipeCategory") or ""
     if isinstance(category, list):
         category = ", ".join(category)
-    new_id = add_recipe(recipe.get("name") or "Untitled recipe", category, None, get_web_steps(recipe), source_url=url)   # 6
+    new_id = add_recipe(recipe.get("name") or "Untitled recipe", category, None, get_web_steps(recipe), source_url=url)
     # Each ingredient is one line like "100g plain flour", so it all goes in name
     for line in recipe.get("recipeIngredient") or []:
         add_ingredient(new_id, line.strip(), None, None)
@@ -286,10 +291,6 @@ def save_web_recipe(recipe, url):
 # ---------------------------------------------------------------------------
 
 init_db()
-
-url = "https://www.bbcgoodfood.com/recipes/easy-pancakes"
-new_id = save_web_recipe(find_recipe_data(url), url)
-print("Saved as recipe", new_id)
 
 # ---------------------------------------------------------------------------
 # GUI (Recipe Box window)
@@ -307,7 +308,7 @@ def format_ingredient(amount, unit, ingredient_name):
 # Main window
 window = tk.Tk()
 window.title("Recipe Vault")
-window.geometry("400x500")
+window.geometry("400x580")
 
 # Search box
 search_row = tk.Frame(window)
@@ -586,6 +587,135 @@ def open_browse_window():
     query_entry.bind("<Return>", search_on_enter)
     results_list.bind("<Double-Button-1>", view_result)
 
+def open_import_window():
+    """Paste a recipe link and import it into the Recipe Box."""
+    importer = tk.Toplevel(window)
+    importer.title("Import from URL")
+
+    tk.Label(importer, text="Recipe link:").pack(anchor="w", padx=10, pady=(10, 0))
+    url_entry = tk.Entry(importer, width=60)
+    url_entry.pack(padx=10)
+
+    def import_recipe():
+        """Download the page, find the recipe and save it."""
+        url = url_entry.get().strip()
+        if not url:
+            return
+        # A link must start with http:// or https://
+        if not url.startswith(("http://", "https://")):
+            messagebox.showwarning("Invalid link", "Paste a full link starting with http:// or https://", parent=importer)
+            return
+        try:
+            recipe = find_recipe_data(url)
+        # The site answered with an error code, like 403 Forbidden
+        except requests.HTTPError as error:
+            messagebox.showerror("Couldn't open page", "The website returned error " + str(error.response.status_code) + ". Some sites block apps like this one.", parent=importer)
+            return
+        # No internet, timeout, or the site doesn't exist
+        except requests.RequestException:
+            messagebox.showerror("Network error", "Couldn't reach that website. Check the link and your internet connection.", parent=importer)
+            return
+        # The page loaded but has no recipe data
+        if recipe is None:
+            messagebox.showinfo("No recipe found", "This page doesn't have recipe data the app can read.", parent=importer)
+            return
+        save_web_recipe(recipe, url)
+        refresh_list()
+        messagebox.showinfo("Imported", "'" + (recipe.get("name") or "Recipe") + "' was added to your Recipe Box.", parent=importer)
+        # Clear the box for the next link
+        url_entry.delete(0, tk.END)
+
+    def import_on_enter(event):
+        """Pressing Enter imports too."""
+        import_recipe()
+
+    def import_from_file():
+        """Import a recipe page saved from a browser (Ctrl+S)."""
+        path = filedialog.askopenfilename(
+            parent=importer,
+            title="Choose a saved recipe page",
+            filetypes=[("Web pages", "*.html *.htm"), ("All files", "*.*")]
+        )
+        # Cancel returns an empty string
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8", errors="replace") as file:
+                html = file.read()
+        except OSError:
+            messagebox.showerror("Couldn't open file", "That file couldn't be read.", parent=importer)
+            return
+        recipe = find_recipe_in_html(html)
+        if recipe is None:
+            messagebox.showinfo("No recipe found", "That page doesn't have recipe data the app can read.", parent=importer)
+            return
+        # Most recipe data includes the page's own link
+        save_web_recipe(recipe, recipe.get("url"))
+        refresh_list()
+        messagebox.showinfo("Imported", "'" + (recipe.get("name") or "Recipe") + "' was added to your Recipe Box.", parent=importer)
+
+    # Add (from the link) and From file buttons on one row
+    button_row = tk.Frame(importer)
+    button_row.pack(pady=10)
+    tk.Button(button_row, text="Add", command=import_recipe).pack(side="left")
+    tk.Button(button_row, text="From file...", command=import_from_file).pack(side="left", padx=(5, 0))
+    url_entry.bind("<Return>", import_on_enter)
+
+    # Tip for sites that block the app
+    tk.Label(importer, text="Site blocked? Open the recipe in your browser, press Ctrl+S to save it\nas \"Webpage, HTML only\", then click From file...", justify="left", fg="gray30").pack(anchor="w", padx=10, pady=(0, 10))
+
+# Help text for the Instructions window
+HELP_TEXT = """RECIPE BOX
+- Add Recipe: fill in the name (required), category, servings and steps.
+  Add ingredients one at a time (amount, unit, name) and click Add.
+  Click Save when you're done.
+- View: double-click a recipe in the list.
+- Edit: select a recipe and click Edit. Change anything, then Save.
+  To remove an ingredient, select it and click Remove selected ingredient.
+- Delete: select a recipe and click Delete. It asks Yes/No first.
+  Deleting can't be undone.
+- Search: type in the Search box at the top to filter by name or category.
+
+BROWSE ONLINE (TheMealDB)
+- Type a recipe name and press Enter or click Search.
+- Double-click a result to see its ingredients and instructions.
+- Click Save to Recipe Box to copy it into your recipes.
+
+IMPORT FROM URL
+- Find a recipe in your web browser and copy its link from the address bar.
+- Paste it into the Recipe link box and click Add (or press Enter).
+- Works with most recipe sites that include standard recipe data,
+  like BBC Good Food.
+
+IMPORT FROM A SAVED PAGE
+Some sites (like AllRecipes) block apps from downloading their pages.
+For those:
+1. Open the recipe in Chrome or Edge.
+2. Press Ctrl+S.
+3. Choose "Webpage, HTML only" and save it anywhere.
+4. In Import from URL, click From file... and pick the saved file.
+
+GOOD TO KNOW
+- Your recipes are saved in recipes.db, next to the app.
+- Amounts must be numbers like 2 or 1.5 (type 0.5, not 1/2).
+- Imported recipes keep each ingredient as written on the site,
+  like "100g plain flour".
+- Browse Online and Import from URL need an internet connection.
+"""
+
+def open_instructions():
+    """Show how to use the app."""
+    help_window = tk.Toplevel(window)
+    help_window.title("Instructions")
+    # Scrollbar next to a read-only Text box
+    scrollbar = tk.Scrollbar(help_window)
+    scrollbar.pack(side="right", fill="y")
+    help_text = tk.Text(help_window, width=70, height=30, wrap="word", yscrollcommand=scrollbar.set)
+    help_text.insert("1.0", HELP_TEXT)
+    help_text.config(state="disabled")
+    help_text.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=10)
+    scrollbar.config(command=help_text.yview)
+
 # Double-click a recipe to view it; typing in the search box filters the list
 recipe_list.bind("<Double-Button-1>", view_selected)
 search_entry.bind("<KeyRelease>", search_changed)
@@ -600,8 +730,14 @@ edit_button.pack(pady=(0, 5))
 browse_button = tk.Button(window, text="Browse Online", command=open_browse_window)
 browse_button.pack(pady=(0, 5))
 
+import_button = tk.Button(window, text="Import from URL", command=open_import_window)
+import_button.pack(pady=(0, 5))
+
 delete_button = tk.Button(window, text="Delete", command=delete_selected)
-delete_button.pack(pady=(0, 10))
+delete_button.pack(pady=(0, 5))
+
+instructions_button = tk.Button(window, text="Instructions", command=open_instructions)
+instructions_button.pack(pady=(0, 10))
 
 refresh_list()
 window.mainloop()
