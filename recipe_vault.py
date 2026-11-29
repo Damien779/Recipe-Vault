@@ -9,14 +9,16 @@ Features (working now):
     - Add and Edit recipes, including ingredients
     - View a recipe's details (double-click)
     - Delete a recipe (asks Yes/No first)
+    - Browse Online: search TheMealDB for recipes
 
 Features (planned):
     - What can I make?: find recipes that match the ingredients you have
-    - Browse Online: search TheMealDB and save recipes to your Recipe Box
+    - Browse Online: view an online recipe and save it to your Recipe Box
     - Import from URL: pull a recipe from a public recipe web page
     - Serving scaler and grocery list
 
 Data is saved in recipes.db, next to this script. It is not committed to Git.
+Needs the requests package: pip install requests
 
 Author:  Damien Redd
 GitHub:  https://github.com/Damien779/Recipe-Vault
@@ -29,9 +31,15 @@ import sqlite3
 import tkinter as tk
 from tkinter import messagebox
 
+# Third-party package (pip install requests)
+import requests
+
 # The database always lives next to this script, wherever the app is started from
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.path.join(APP_DIR, "recipes.db")
+
+# TheMealDB's free API (the 1 is the free test key)
+API_URL = "https://www.themealdb.com/api/json/v1/1/"
 
 # ---------------------------------------------------------------------------
 # Database schema
@@ -174,6 +182,21 @@ def delete_ingredients(recipe_id):
     conn.commit()
     conn.close()
 
+
+# ---------------------------------------------------------------------------
+# Online recipes (TheMealDB)
+# ---------------------------------------------------------------------------
+
+def search_online(query):
+    """Search TheMealDB by name and return a list of meals (dicts)."""
+    # Sends GET .../search.php?s=<query>
+    response = requests.get(API_URL + "search.php", params={"s": query}, timeout=10)
+    # Raise an error if the server replied with an error code like 404
+    response.raise_for_status()
+    # Convert the JSON reply into a Python dict
+    data = response.json()
+    # "meals" is null (None) when nothing matched, so use an empty list instead
+    return data["meals"] or []
 
 # ---------------------------------------------------------------------------
 # Start the app
@@ -392,6 +415,49 @@ def open_recipe_form(recipe_id=None):
 
     tk.Button(form, text="Save", command=save).pack(pady=10)
 
+def open_browse_window():
+    """Search TheMealDB and show the results."""
+    browse = tk.Toplevel(window)
+    browse.title("Browse Online")
+    browse.geometry("400x450")
+
+    # Search row
+    query_row = tk.Frame(browse)
+    query_row.pack(fill="x", padx=10, pady=(10, 0))
+    query_entry = tk.Entry(query_row)
+    query_entry.pack(side="left", fill="x", expand=True)
+
+    # Results list, with each meal's dict kept in the same order
+    results_list = tk.Listbox(browse, font=("Segoe UI", 11))
+    results_list.pack(fill="both", expand=True, padx=10, pady=10)
+    results = []
+
+    def run_search():
+        """Search online and fill the results list."""
+        query = query_entry.get().strip()
+        if not query:
+            return
+        # No internet or a timeout raises a requests error
+        try:
+            meals = search_online(query)
+        except requests.RequestException:
+            messagebox.showerror("Network error", "Couldn't reach TheMealDB. Check your internet connection.", parent=browse)
+            return
+        results_list.delete(0, tk.END)
+        results.clear()
+        for meal in meals:
+            results_list.insert(tk.END, meal["strMeal"])
+            results.append(meal)
+        if not meals:
+            messagebox.showinfo("No results", "No recipes found for '" + query + "'.", parent=browse)
+
+    def search_on_enter(event):
+        """Pressing Enter searches too."""
+        run_search()
+
+    tk.Button(query_row, text="Search", command=run_search).pack(side="left", padx=(5, 0))
+    query_entry.bind("<Return>", search_on_enter)
+
 # Double-click a recipe to view it; typing in the search box filters the list
 recipe_list.bind("<Double-Button-1>", view_selected)
 search_entry.bind("<KeyRelease>", search_changed)
@@ -399,8 +465,13 @@ search_entry.bind("<KeyRelease>", search_changed)
 # Buttons
 add_button = tk.Button(window, text="Add Recipe", command=open_recipe_form)
 add_button.pack(pady=(0, 5))
+
 edit_button = tk.Button(window, text="Edit", command=edit_selected)
 edit_button.pack(pady=(0, 5))
+
+browse_button = tk.Button(window, text="Browse Online", command=open_browse_window)
+browse_button.pack(pady=(0, 5))
+
 delete_button = tk.Button(window, text="Delete", command=delete_selected)
 delete_button.pack(pady=(0, 10))
 

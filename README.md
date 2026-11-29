@@ -9,19 +9,26 @@ A desktop recipe app written in Python, built as a learning project.
 - **Edit**: select a recipe and click **Edit** to change it in the same form. You can add ingredients, or select one and click **Remove selected ingredient**.
 - **Search**: type in the **Search** box above the list to filter recipes by name or category as you type. The list is sorted alphabetically.
 - **Delete**: select a recipe and click Delete. It asks **Yes/No** first; Yes removes the recipe and its ingredients
+- **Browse Online**: search [TheMealDB](https://www.themealdb.com/) for recipes by name (press Enter or click Search). Shows a message if nothing matches or you're offline.
 
 ## Planned features
 - **What can I make?**: enter the ingredients you have and see which recipes you can cook
-- **Browse Online**: search recipes from TheMealDB and save them to your Recipe Box
+- **Browse Online**: view an online recipe and save it to your Recipe Box
 - **Import from URL**: pull a recipe from a public recipe web page
 - **Serving scaler** and grocery list
 
 ## Status
 - **Database layer: done.** SQLite tables for recipes and ingredients, linked with a foreign key and cascade delete, plus functions to add, list, search, look up, update and delete them.
-- **Recipe Box GUI: done.** The recipe list with search, the Add/Edit recipe form (with ingredients), the details window and Delete (with a Yes/No confirmation). Next up: Browse Online (TheMealDB).
+- **Recipe Box GUI: done.** The recipe list with search, the Add/Edit recipe form (with ingredients), the details window and Delete (with a Yes/No confirmation).
+- **Browse Online: in progress.** Searching TheMealDB works. Next: view an online recipe and save it to your Recipe Box.
 
 ## Requirements
-- Python 3. It uses the built-in `sqlite3`, `tkinter` and `os` modules, so there's nothing extra to install yet.
+- Python 3 (uses the built-in `sqlite3`, `tkinter` and `os` modules)
+- The `requests` package, for Browse Online:
+
+```powershell
+pip install -r requirements.txt
+```
 
 ## Running it
 
@@ -38,6 +45,7 @@ The first run creates `recipes.db` **in the same folder as `recipe_vault.py`**, 
 
 ## Files
 - `recipe_vault.py`: the app
+- `requirements.txt`: Python packages to install (`requests`)
 - `schema.sql`: scratch copy of the table definitions (the app uses the copy inside `recipe_vault.py`)
 
 Copyright (c) 2026 Damien Redd. All rights reserved.
